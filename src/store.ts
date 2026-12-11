@@ -1,0 +1,223 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, join, relative, resolve, sep } from 'node:path';
+import {
+  parseTicketMarkdown,
+  serializeBacklogTicket,
+  slugifyTitle,
+} from './markdown.ts';
+import {
+  SAFE_ID_RE,
+  STATUSES,
+  type DashboardAutomation,
+  type DashboardSnapshot,
+  type TicketStatus,
+  type TicketSummary,
+} from './types.ts';
+
+interface CachedTicketEntry {
+  mtimeMs: number;
+  size: number;
+  parsed: Omit<TicketSummary, 'blocked'>;
+}
+
+const DEFAULT_AUTOMATION: DashboardAutomation = {
+  autoSpawn: false,
+  antigravityReady: false,
+  model: 'flash',
+};
+
+export function findPrunableTickets(tickets: readonly TicketSummary[]): TicketSummary[] {
+  const openSpecs = new Set(
+    tickets.filter((item) => item.status !== 'done' && item.spec).map((item) => item.spec),
+  );
+  const referencedByOpen = new Set(
+    tickets.filter((item) => item.status !== 'done').flatMap((item) => item.blockedBy),
+  );
+  return tickets.filter(
+    (item) =>
+      item.status === 'done' &&
+      (item.spec ? !openSpecs.has(item.spec) : !referencedByOpen.has(item.id)),
+  );
+}
+
+/** High-performance ticket store caching parsed markdown per (mtimeMs, size). */
+export class TicketStore {
+  private readonly ticketsRoot: string;
+  private readonly projectName: string;
+  private readonly fileCache = new Map<string, CachedTicketEntry>();
+
+  constructor(ticketsRoot: string, projectName?: string) {
+    this.ticketsRoot = resolve(ticketsRoot);
+    this.projectName = projectName || basename(resolve(this.ticketsRoot, '../..')) || 'Project';
+  }
+
+  scan(automation: DashboardAutomation = DEFAULT_AUTOMATION): DashboardSnapshot {
+    const rawTickets: Omit<TicketSummary, 'blocked'>[] = [];
+    const seenPaths = new Set<string>();
+
+    for (const status of STATUSES) {
+      const folder = join(this.ticketsRoot, status);
+      if (!existsSync(folder)) continue;
+      const files = readdirSync(folder)
+        .filter((name) => name.endsWith('.md'))
+        .sort();
+      for (const file of files) {
+        const fullPath = join(folder, file);
+        seenPaths.add(fullPath);
+        const stat = statSync(fullPath);
+        const cached = this.fileCache.get(fullPath);
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          rawTickets.push(cached.parsed);
+          continue;
+        }
+        const id = basename(file, '.md');
+        const text = readFileSync(fullPath, 'utf8');
+        const parsed = parseTicketMarkdown(id, status, text, new Date(stat.mtimeMs).toISOString());
+        this.fileCache.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size, parsed });
+        rawTickets.push(parsed);
+      }
+    }
+
+    for (const key of this.fileCache.keys()) {
+      if (!seenPaths.has(key)) this.fileCache.delete(key);
+    }
+
+    const doneIds = new Set(
+      rawTickets.filter((item) => item.status === 'done').map((item) => item.id),
+    );
+    const tickets: TicketSummary[] = rawTickets.map((item) => ({
+      ...item,
+      blocked:
+        (item.status === 'todo' || item.status === 'backlog') &&
+        item.blockedBy.some((dep) => !doneIds.has(dep)),
+    }));
+
+    const backlog = tickets.filter((item) => item.status === 'backlog').length;
+    const todo = tickets.filter((item) => item.status === 'todo').length;
+    const inProgress = tickets.filter((item) => item.status === 'in-progress').length;
+    const done = tickets.filter((item) => item.status === 'done').length;
+    const blocked = tickets.filter((item) => item.status === 'todo' && item.blocked).length;
+    const ready = todo - blocked;
+    const prunable = findPrunableTickets(tickets).length;
+    const activeTotal = todo + inProgress + done;
+    const total = tickets.length;
+    const percentDone = activeTotal > 0 ? Math.round((done / activeTotal) * 100) : 0;
+    const specs = [...new Set(tickets.map((item) => item.spec).filter(Boolean))].sort();
+
+    return {
+      projectName: this.projectName,
+      ticketsRoot: this.ticketsRoot,
+      total,
+      percentDone,
+      counts: { backlog, todo, inProgress, done, ready, blocked, prunable },
+      automation,
+      specs,
+      generatedAt: new Date().toISOString(),
+      tickets,
+    };
+  }
+
+  pruneCompleted(): string[] {
+    const snapshot = this.scan();
+    const pruned: string[] = [];
+    for (const ticket of findPrunableTickets(snapshot.tickets)) {
+      const filePath = join(this.ticketsRoot, 'done', `${ticket.id}.md`);
+      if (existsSync(filePath)) {
+        unlinkSync(filePath);
+        this.fileCache.delete(filePath);
+        pruned.push(ticket.id);
+      }
+    }
+    return pruned.sort();
+  }
+
+  move(
+    ticketId: string,
+    targetStatus: TicketStatus,
+    autoPrune = true,
+  ): { movedFrom: TicketStatus; pruned: string[] } | null {
+    if (!SAFE_ID_RE.test(ticketId) || !STATUSES.includes(targetStatus)) return null;
+    const fileName = `${ticketId}.md`;
+    for (const currentStatus of STATUSES) {
+      const sourcePath = join(this.ticketsRoot, currentStatus, fileName);
+      if (!existsSync(sourcePath)) continue;
+      if (currentStatus !== targetStatus) {
+        const targetDir = join(this.ticketsRoot, targetStatus);
+        mkdirSync(targetDir, { recursive: true });
+        renameSync(sourcePath, join(targetDir, fileName));
+        this.fileCache.delete(sourcePath);
+      }
+      const pruned = targetStatus === 'done' && autoPrune ? this.pruneCompleted() : [];
+      return { movedFrom: currentStatus, pruned };
+    }
+    return null;
+  }
+
+  createBacklog(rawTitle: string): TicketSummary | null {
+    const title = rawTitle.trim().replace(/\r?\n/g, ' ');
+    if (!title) return null;
+    const base = `backlog-${slugifyTitle(title)}`;
+    let id = base;
+    let counter = 2;
+    while (STATUSES.some((status) => existsSync(join(this.ticketsRoot, status, `${id}.md`)))) {
+      id = `${base}-${counter++}`;
+    }
+    const backlogDir = join(this.ticketsRoot, 'backlog');
+    mkdirSync(backlogDir, { recursive: true });
+    const fullPath = join(backlogDir, `${id}.md`);
+    const body = serializeBacklogTicket(title);
+    writeFileSync(fullPath, body, 'utf8');
+    const stat = statSync(fullPath);
+    const parsed = parseTicketMarkdown(id, 'backlog', body, new Date(stat.mtimeMs).toISOString());
+    this.fileCache.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size, parsed });
+    return { ...parsed, blocked: false };
+  }
+}
+
+export function scanTickets(
+  ticketsRoot: string,
+  automation: DashboardAutomation = DEFAULT_AUTOMATION,
+): DashboardSnapshot {
+  return new TicketStore(ticketsRoot).scan(automation);
+}
+
+export function pruneCompletedTickets(ticketsRoot: string): string[] {
+  return new TicketStore(ticketsRoot).pruneCompleted();
+}
+
+export function moveTicketStatus(
+  ticketsRoot: string,
+  ticketId: string,
+  targetStatus: TicketStatus,
+  autoPrune = true,
+): TicketStatus | null {
+  return new TicketStore(ticketsRoot).move(ticketId, targetStatus, autoPrune)?.movedFrom ?? null;
+}
+
+export function createBacklogTicket(ticketsRoot: string, rawTitle: string): TicketSummary | null {
+  return new TicketStore(ticketsRoot).createBacklog(rawTitle);
+}
+
+/** Reads a markdown spec while guarding against directory traversal outside specsRoot. */
+export function readSpecDocument(
+  repoRoot: string,
+  specsRoot: string,
+  requestedSpec: string,
+): string | null {
+  if (!requestedSpec || !requestedSpec.endsWith('.md')) return null;
+  const resolved = resolve(repoRoot, requestedSpec);
+  const rel = relative(resolve(specsRoot), resolved);
+  if (!rel || rel.startsWith('..') || rel.includes(`..${sep}`) || !existsSync(resolved)) {
+    return null;
+  }
+  return readFileSync(resolved, 'utf8');
+}
