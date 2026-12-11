@@ -44,7 +44,7 @@ export interface HandoffEvent {
   spawnerId: string;
   commit: string;
   summary: string;
-  reason: 'handoff' | 'blocked';
+  reason: 'handoff' | 'blocked' | 'claim';
   ts: string;
 }
 

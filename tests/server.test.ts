@@ -200,11 +200,54 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       assert.equal(readyEvt.reason, 'handoff');
       assert.equal(readyEvt.commit, 'def5678');
 
+      // Toggling autoSpawn=false makes wait-handoff wake on local ticket claims
+      await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoSpawn: false }),
+      });
+      await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'todo' }),
+      });
+      const claimWait = fetch(`${handle.url}/api/wait-handoff?timeout=2`);
+      const callsBeforeClaim = agCalls.length;
+      await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'in-progress' }),
+      });
+      const claimEvt = (await (await claimWait).json()) as HandoffEvent;
+      assert.equal(claimEvt.ticketId, 'feat-T02-idle');
+      assert.equal(claimEvt.reason, 'claim');
+      assert.equal(agCalls.length, callsBeforeClaim);
+
+      // Re-enabling autoSpawn=true resumes spawning and suppresses claim events
+      await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'todo' }),
+      });
+      await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoSpawn: true }),
+      });
+      await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'in-progress' }),
+      });
+      const noClaimRes = await fetch(`${handle.url}/api/wait-handoff?timeout=0.2`);
+      assert.equal(noClaimRes.status, 204);
+
       // /api/logs exposes structured ring buffer
       const logsRes = await fetch(`${handle.url}/api/logs`);
       assert.equal(logsRes.status, 200);
       const logs = (await logsRes.json()) as LogEntry[];
       assert.equal(logs.some((l) => l.event === 'agent.state'), true);
+      assert.equal(logs.some((l) => l.event === 'ticket.claim'), true);
       assert.equal(logs.some((l) => l.event === 'server.start'), true);
       assert.equal(logs.some((l) => l.event === 'agent.handoff'), true);
       assert.match(logged, /ticket\.finalize/);
