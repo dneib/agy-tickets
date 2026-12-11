@@ -52,7 +52,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--once') once = true;
     else if (arg === '--prune') prune = true;
     else if (arg === '--wait-claim') waitClaim = true;
-    else if (arg === '--wait-handoff') waitHandoff = true;
+    else if (arg === '--wait-handoff' || arg === '--wait') waitHandoff = true;
     else if (arg === '--auto-spawn') autoSpawn = true;
     else if (arg === '--quiet' || arg === '-q') quiet = true;
     else if (arg === '--json') json = true;
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--wait-handoff [--port <n>] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--wait | --wait-handoff [--port <n>] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
     );
     return;
   }
@@ -149,6 +149,8 @@ async function main(): Promise<void> {
     const evt = (await res.json()) as HandoffEvent;
     if (args.json) {
       console.log(JSON.stringify(evt, null, 2));
+    } else if (evt.reason === 'claim') {
+      console.log(`CLAIM ${evt.ticketId}: ${evt.summary}`);
     } else {
       console.log(
         `HANDOFF ${evt.ticketId} branch=${evt.branch} worktree=${evt.worktree} commit=${evt.commit || 'none'} reason=${evt.reason}: ${evt.summary}`,

@@ -183,6 +183,12 @@ export async function startDashboardServer(options: {
 
   mkdirSync(config.ticketsRoot, { recursive: true });
   const store = new TicketStore(config.ticketsRoot, config.projectName);
+  const knownInProgress = new Set<string>(
+    store
+      .scan()
+      .tickets.filter((t) => t.status === 'in-progress')
+      .map((t) => t.id),
+  );
   const ui = loadStaticUiBuffers();
   const clients = new Set<ServerResponse>();
   const recentLogs: LogEntry[] = [];
@@ -273,7 +279,7 @@ export async function startDashboardServer(options: {
   };
 
   const emitHandoff = (evt: HandoffEvent): void => {
-    logger.log('agent.handoff', {
+    logger.log(evt.reason === 'claim' ? 'ticket.claim' : 'agent.handoff', {
       ticket: evt.ticketId,
       reason: evt.reason,
       commit: evt.commit || undefined,
@@ -292,6 +298,28 @@ export async function startDashboardServer(options: {
 
   const stopWatching = watchTicketFolders(config.ticketsRoot, (evt) => {
     logger.log('fs.change', { folder: evt.status, file: evt.filename || undefined });
+    const currentInProgress = store.scan().tickets.filter((t) => t.status === 'in-progress');
+    const currentIds = new Set(currentInProgress.map((t) => t.id));
+    for (const id of knownInProgress) {
+      if (!currentIds.has(id)) knownInProgress.delete(id);
+    }
+    for (const ticket of currentInProgress) {
+      if (knownInProgress.has(ticket.id)) continue;
+      knownInProgress.add(ticket.id);
+      if (!autoSpawn) {
+        emitHandoff({
+          ticketId: ticket.id,
+          branch: ticket.branch,
+          worktree: ticket.worktree,
+          conversationId: ticket.conversationId,
+          spawnerId: ticket.spawnerId,
+          commit: ticket.implementedIn,
+          summary: ticket.title,
+          reason: 'claim',
+          ts: new Date().toISOString(),
+        });
+      }
+    }
     void broadcast();
   });
 
@@ -359,8 +387,11 @@ export async function startDashboardServer(options: {
             return;
           }
           const preTicket = store.scan().tickets.find((t) => t.id === id);
+          if (to === 'in-progress') knownInProgress.add(id);
+          else knownInProgress.delete(id);
           const moved = store.move(id, to as TicketStatus);
           if (!moved) {
+            if (to === 'in-progress') knownInProgress.delete(id);
             res.writeHead(404).end('Ticket not found');
             return;
           }
@@ -396,24 +427,33 @@ export async function startDashboardServer(options: {
           }
 
           let spawn: SpawnResult | undefined;
-          if (
-            to === 'in-progress' &&
-            moved.movedFrom !== 'in-progress' &&
-            autoSpawn &&
-            !inFlightSpawns.has(id)
-          ) {
-            inFlightSpawns.add(id);
-            try {
-              spawn = await spawnTicketAgent({
-                config,
-                store,
+          if (to === 'in-progress' && moved.movedFrom !== 'in-progress') {
+            if (autoSpawn && !inFlightSpawns.has(id)) {
+              inFlightSpawns.add(id);
+              try {
+                spawn = await spawnTicketAgent({
+                  config,
+                  store,
+                  ticketId: id,
+                  dashboardUrl: actualUrl,
+                  antigravity: ag,
+                  logger,
+                });
+              } finally {
+                inFlightSpawns.delete(id);
+              }
+            } else if (!autoSpawn) {
+              emitHandoff({
                 ticketId: id,
-                dashboardUrl: actualUrl,
-                antigravity: ag,
-                logger,
+                branch: preTicket?.branch ?? '',
+                worktree: preTicket?.worktree ?? '',
+                conversationId: preTicket?.conversationId ?? '',
+                spawnerId: preTicket?.spawnerId ?? '',
+                commit: preTicket?.implementedIn ?? '',
+                summary: preTicket?.title ?? id,
+                reason: 'claim',
+                ts: new Date().toISOString(),
               });
-            } finally {
-              inFlightSpawns.delete(id);
             }
           }
           const snapshot = await buildSnapshot(true);
