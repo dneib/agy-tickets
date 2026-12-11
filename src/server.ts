@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createConversation, getConversationRunState } from './antigravity.ts';
+import { archiveConversation, createConversation, getConversationRunState } from './antigravity.ts';
 import { loadProjectConfig, resolveAntigravityConfig } from './config.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { upsertTicketField } from './markdown.ts';
@@ -13,6 +13,8 @@ import {
   type AgentRunState,
   type AntigravityConfig,
   type DashboardSnapshot,
+  type HandoffEvent,
+  type LogEntry,
   type ProjectConfig,
   type SpawnResult,
   type TicketStatus,
@@ -22,6 +24,8 @@ import { ensureTicketWorktree } from './worktree.ts';
 
 const DEFAULT_PORT = 4310;
 const AGENT_STATE_TTL_MS = 3000;
+const DEFAULT_POLL_MS = 5000;
+const MAX_LOG_ENTRIES = 200;
 
 export interface DashboardHandle {
   server: Server;
@@ -67,10 +71,11 @@ export async function spawnTicketAgent(options: {
   config: ProjectConfig;
   store: TicketStore;
   ticketId: string;
+  dashboardUrl?: string;
   antigravity?: AntigravityConfig | null;
   logger?: Logger;
 }): Promise<SpawnResult> {
-  const { config, store, ticketId, logger } = options;
+  const { config, store, ticketId, dashboardUrl, logger } = options;
   const ticket = store.scan().tickets.find((item) => item.id === ticketId);
   if (!ticket) {
     return { ok: false, ticketId, error: 'Ticket not found' };
@@ -112,7 +117,7 @@ export async function spawnTicketAgent(options: {
     title: `[${ticket.key}] ${ticket.title}`,
     tags: ['ticket', ticket.id],
     model: agConfig.model ?? config.model,
-    promptText: buildTicketPrompt(config, ticket, wt.path, wt.branch),
+    promptText: buildTicketPrompt(config, ticket, wt.path, wt.branch, dashboardUrl),
   });
   if (!created.ok) {
     logger?.log('agent.spawn.error', { ticket: ticket.id, error: created.error });
@@ -130,6 +135,10 @@ export async function spawnTicketAgent(options: {
     upsertTicketField(ticketFile, 'Branch', wt.branch);
     upsertTicketField(ticketFile, 'Worktree', wt.path);
     upsertTicketField(ticketFile, 'Conversation', created.conversationId);
+    const spawnerId = process.env['ANTIGRAVITY_CONVERSATION_ID'] ?? '';
+    if (spawnerId) {
+      upsertTicketField(ticketFile, 'Spawner', spawnerId);
+    }
   }
   logger?.log('agent.spawn', {
     ticket: ticket.id,
@@ -156,6 +165,7 @@ export async function startDashboardServer(options: {
   model?: string;
   repoRoot?: string;
   worktreeRoot?: string;
+  agentPollIntervalMs?: number;
   antigravity?: Partial<AntigravityConfig> | null;
   logger?: Logger;
 }): Promise<DashboardHandle> {
@@ -173,13 +183,40 @@ export async function startDashboardServer(options: {
 
   mkdirSync(config.ticketsRoot, { recursive: true });
   const store = new TicketStore(config.ticketsRoot, config.projectName);
-  const logger = options.logger ?? createLogger();
   const ui = loadStaticUiBuffers();
   const clients = new Set<ServerResponse>();
+  const recentLogs: LogEntry[] = [];
+  const handoffQueue: HandoffEvent[] = [];
+  const handoffWaiters = new Set<(evt: HandoffEvent | null) => void>();
+  const emittedHandoffs = new Set<string>();
+  const lastRunStates = new Map<string, AgentRunState>();
+
   let autoSpawn = Boolean(options.autoSpawn);
   let selectedModel = options.model ?? config.model;
+  let actualUrl = `http://127.0.0.1:${options.port ?? DEFAULT_PORT}`;
   const inFlightSpawns = new Set<string>();
   const agentStateCache = new Map<string, { state: AgentRunState; checkedAt: number }>();
+
+  const baseLogger = options.logger ?? createLogger();
+  const tapLogger = createLogger({
+    quiet: true,
+    onEntry: (entry) => {
+      recentLogs.push(entry);
+      if (recentLogs.length > MAX_LOG_ENTRIES) recentLogs.shift();
+      if (clients.size > 0) {
+        const frame = `event: log\ndata: ${JSON.stringify(entry)}\n\n`;
+        for (const res of clients) {
+          if (!res.destroyed) res.write(frame);
+        }
+      }
+    },
+  });
+  const logger: Logger = {
+    log(event, fields) {
+      tapLogger.log(event, fields);
+      baseLogger.log(event, fields);
+    },
+  };
 
   const currentAgConfig = (): AntigravityConfig | null =>
     resolveAntigravityConfig(
@@ -210,6 +247,7 @@ export async function startDashboardServer(options: {
           }
           const state = await getConversationRunState(ag, ticket.conversationId);
           agentStateCache.set(ticket.conversationId, { state, checkedAt: Date.now() });
+          lastRunStates.set(ticket.id, state);
           ticket.agentState = state;
         }),
       );
@@ -221,7 +259,26 @@ export async function startDashboardServer(options: {
     if (clients.size === 0) return;
     const payload = `data: ${JSON.stringify(await buildSnapshot(true))}\n\n`;
     for (const res of clients) {
-      res.write(payload);
+      if (!res.destroyed) res.write(payload);
+    }
+  };
+
+  const emitHandoff = (evt: HandoffEvent): void => {
+    emittedHandoffs.add(evt.ticketId);
+    logger.log('agent.handoff', {
+      ticket: evt.ticketId,
+      reason: evt.reason,
+      commit: evt.commit || undefined,
+      branch: evt.branch || undefined,
+    });
+    const nextWaiter = handoffWaiters.values().next().value as
+      | ((value: HandoffEvent | null) => void)
+      | undefined;
+    if (nextWaiter) {
+      handoffWaiters.delete(nextWaiter);
+      nextWaiter(evt);
+    } else {
+      handoffQueue.push(evt);
     }
   };
 
@@ -230,9 +287,54 @@ export async function startDashboardServer(options: {
     void broadcast();
   });
 
+  const pollMs = options.agentPollIntervalMs ?? DEFAULT_POLL_MS;
+  const agentPollTimer =
+    pollMs > 0
+      ? setInterval(() => {
+          const ag = currentAgConfig();
+          if (!ag) return;
+          const active = store
+            .scan()
+            .tickets.filter((t) => t.status === 'in-progress' && t.conversationId);
+          for (const ticket of active) {
+            void getConversationRunState(ag, ticket.conversationId).then((nextState) => {
+              const prevState = lastRunStates.get(ticket.id);
+              lastRunStates.set(ticket.id, nextState);
+              agentStateCache.set(ticket.conversationId, {
+                state: nextState,
+                checkedAt: Date.now(),
+              });
+              if (
+                prevState === 'running' &&
+                nextState === 'idle' &&
+                !emittedHandoffs.has(ticket.id)
+              ) {
+                const ticketPath = join(config.ticketsRoot, 'in-progress', `${ticket.id}.md`);
+                if (existsSync(ticketPath)) {
+                  upsertTicketField(ticketPath, 'Handoff', 'ready');
+                }
+                store.move(ticket.id, 'done', true);
+                emitHandoff({
+                  ticketId: ticket.id,
+                  branch: ticket.branch,
+                  worktree: ticket.worktree,
+                  conversationId: ticket.conversationId,
+                  spawnerId: ticket.spawnerId,
+                  commit: ticket.implementedIn,
+                  summary: 'Spawned agent finished and became idle',
+                  reason: 'idle',
+                  ts: new Date().toISOString(),
+                });
+                void broadcast();
+              }
+            });
+          }
+        }, pollMs)
+      : undefined;
+
   const keepAliveTimer = setInterval(() => {
     for (const res of clients) {
-      res.write(': keepalive\n\n');
+      if (!res.destroyed) res.write(': keepalive\n\n');
     }
   }, 25_000);
 
@@ -251,6 +353,15 @@ export async function startDashboardServer(options: {
       return;
     }
 
+    if (pathname === '/api/logs' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(recentLogs));
+      return;
+    }
+
     if (pathname === '/api/move' && req.method === 'POST') {
       void readJsonBody(req)
         .then(async (body) => {
@@ -260,6 +371,7 @@ export async function startDashboardServer(options: {
             res.writeHead(400).end('Invalid target status');
             return;
           }
+          const preTicket = store.scan().tickets.find((t) => t.id === id);
           const moved = store.move(id, to as TicketStatus);
           if (!moved) {
             res.writeHead(404).end('Ticket not found');
@@ -278,6 +390,16 @@ export async function startDashboardServer(options: {
             });
           }
 
+          let warning: string | undefined;
+          const ag = currentAgConfig();
+          if (to === 'done' && preTicket?.conversationId && ag) {
+            const state = await getConversationRunState(ag, preTicket.conversationId);
+            if (state === 'running') {
+              warning = `Agent ${preTicket.conversationId.slice(0, 12)} is still running — wait for handoff before merging`;
+              logger.log('ticket.move.warning', { ticket: id, reason: 'agent-still-running' });
+            }
+          }
+
           let spawn: SpawnResult | undefined;
           if (
             to === 'in-progress' &&
@@ -291,7 +413,8 @@ export async function startDashboardServer(options: {
                 config,
                 store,
                 ticketId: id,
-                antigravity: currentAgConfig(),
+                dashboardUrl: actualUrl,
+                antigravity: ag,
                 logger,
               });
             } finally {
@@ -301,7 +424,13 @@ export async function startDashboardServer(options: {
           const snapshot = await buildSnapshot(true);
           void broadcast();
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify(spawn ? { ...snapshot, spawn } : snapshot));
+          res.end(
+            JSON.stringify({
+              ...snapshot,
+              ...(spawn ? { spawn } : {}),
+              ...(warning ? { warning } : {}),
+            }),
+          );
         })
         .catch(() => res.writeHead(400).end('Invalid JSON payload'));
       return;
@@ -326,6 +455,7 @@ export async function startDashboardServer(options: {
               config,
               store,
               ticketId: id,
+              dashboardUrl: actualUrl,
               antigravity: currentAgConfig(),
               logger,
             });
@@ -338,6 +468,115 @@ export async function startDashboardServer(options: {
             'Content-Type': 'application/json; charset=utf-8',
           });
           res.end(JSON.stringify({ ...snapshot, spawn }));
+        })
+        .catch(() => res.writeHead(400).end('Invalid JSON payload'));
+      return;
+    }
+
+    if (pathname === '/api/handoff' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const id = typeof body['id'] === 'string' ? body['id'] : '';
+          const commit = typeof body['commit'] === 'string' ? body['commit'].trim() : '';
+          const summary = typeof body['summary'] === 'string' ? body['summary'].trim() : '';
+          const ticket = store.scan().tickets.find((t) => t.id === id);
+          if (!ticket) {
+            res.writeHead(404).end('Ticket not found');
+            return;
+          }
+          const currentPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+          if (existsSync(currentPath)) {
+            if (commit) upsertTicketField(currentPath, 'Implemented in', commit);
+            upsertTicketField(currentPath, 'Handoff', 'ready');
+          }
+          if (ticket.status !== 'done') {
+            store.move(ticket.id, 'done', true);
+          }
+          const handoff: HandoffEvent = {
+            ticketId: ticket.id,
+            branch: ticket.branch,
+            worktree: ticket.worktree,
+            conversationId: ticket.conversationId,
+            spawnerId: ticket.spawnerId,
+            commit: commit || ticket.implementedIn,
+            summary: summary || 'Ready for spawner review and merge',
+            reason: 'handoff',
+            ts: new Date().toISOString(),
+          };
+          emitHandoff(handoff);
+          const snapshot = await buildSnapshot(false);
+          void broadcast();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ...snapshot, handoff }));
+        })
+        .catch(() => res.writeHead(400).end('Invalid JSON payload'));
+      return;
+    }
+
+    if (pathname === '/api/wait-handoff' && req.method === 'GET') {
+      if (handoffQueue.length > 0) {
+        const next = handoffQueue.shift()!;
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify(next));
+        return;
+      }
+      const timeoutSec = Number(url.searchParams.get('timeout') ?? '0');
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waiter = (evt: HandoffEvent | null): void => {
+        clearTimeout(timer);
+        handoffWaiters.delete(waiter);
+        if (res.destroyed) return;
+        if (!evt) {
+          res.writeHead(204).end();
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify(evt));
+      };
+      handoffWaiters.add(waiter);
+      if (timeoutSec > 0) {
+        timer = setTimeout(() => waiter(null), timeoutSec * 1000);
+      }
+      req.on('close', () => {
+        clearTimeout(timer);
+        handoffWaiters.delete(waiter);
+      });
+      return;
+    }
+
+    if (pathname === '/api/finalize' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const id = typeof body['id'] === 'string' ? body['id'] : '';
+          const shouldArchive = body['archive'] !== false;
+          const ticket = store.scan().tickets.find((t) => t.id === id);
+          if (!ticket) {
+            res.writeHead(404).end('Ticket not found');
+            return;
+          }
+          const ag = currentAgConfig();
+          if (shouldArchive && ticket.conversationId && ag) {
+            await archiveConversation(ag, ticket.conversationId);
+          }
+          const ticketPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+          if (existsSync(ticketPath)) {
+            upsertTicketField(ticketPath, 'Handoff', 'merged');
+          }
+          if (ticket.status !== 'done') {
+            store.move(ticket.id, 'done', false);
+          }
+          const pruned = store.pruneCompleted();
+          logger.log('ticket.finalize', { ticket: id, pruned: pruned.length });
+          const snapshot = await buildSnapshot(false);
+          void broadcast();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ...snapshot, pruned }));
         })
         .catch(() => res.writeHead(400).end('Invalid JSON payload'));
       return;
@@ -426,6 +665,7 @@ export async function startDashboardServer(options: {
       });
       clients.add(res);
       logger.log('sse.connect', { clients: clients.size });
+      res.write(`event: logs\ndata: ${JSON.stringify(recentLogs)}\n\n`);
       void buildSnapshot(true).then((snapshot) => {
         if (!res.destroyed) res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
       });
@@ -472,9 +712,9 @@ export async function startDashboardServer(options: {
   const address = server.address();
   const actualPort =
     typeof address === 'object' && address ? address.port : (options.port ?? DEFAULT_PORT);
-  const url = `http://127.0.0.1:${actualPort}`;
+  actualUrl = `http://127.0.0.1:${actualPort}`;
   logger.log('server.start', {
-    url,
+    url: actualUrl,
     tickets: config.ticketsRoot,
     autoSpawn,
     antigravity: Boolean(currentAgConfig()),
@@ -483,14 +723,17 @@ export async function startDashboardServer(options: {
   const close = (): Promise<void> =>
     new Promise((resolvePromise) => {
       clearInterval(keepAliveTimer);
+      clearInterval(agentPollTimer);
       stopWatching();
+      for (const waiter of handoffWaiters) waiter(null);
+      handoffWaiters.clear();
       for (const client of clients) client.end();
       clients.clear();
       server.close(() => {
-        logger.log('server.stop', { url });
+        logger.log('server.stop', { url: actualUrl });
         resolvePromise();
       });
     });
 
-  return { server, port: actualPort, url, close };
+  return { server, port: actualPort, url: actualUrl, close };
 }

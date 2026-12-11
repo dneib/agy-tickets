@@ -40,6 +40,7 @@
         <option value="flash_lite">Flash Lite</option>
       </select>
       <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">Auto-spawn: Off</button>
+      <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">Logs <span id="logs-count" class="col-count">0</span> <kbd>O</kbd></button>
       <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
       <div class="segmented" role="group" aria-label="View mode">
         <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board <kbd>B</kbd></button>
@@ -80,6 +81,17 @@
   </div>
 
   <main id="workspace" class="workspace"></main>
+
+  <section id="log-panel" class="log-panel" hidden aria-label="Live event logs">
+    <div class="log-head">
+      <span class="col-title">Live Event Logs</span>
+      <div class="tag-row">
+        <button id="logs-clear" type="button" class="drawer-close">Clear</button>
+        <button id="logs-close" type="button" class="drawer-close">Close <kbd>O</kbd></button>
+      </div>
+    </div>
+    <div id="log-entries" class="log-entries mono"></div>
+  </section>
 
   <div id="drawer-backdrop" class="drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
     <aside class="drawer">

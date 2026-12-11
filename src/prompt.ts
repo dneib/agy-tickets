@@ -8,6 +8,7 @@ export function buildTicketPrompt(
   ticket: TicketSummary,
   worktreePath: string,
   branch: string,
+  dashboardUrl?: string,
 ): string {
   const hostSkill = join(config.repoRoot, '.agents', 'skills', 'implement-ticket', 'SKILL.md');
   const skillRef = existsSync(hostSkill)
@@ -31,7 +32,13 @@ export function buildTicketPrompt(
     lines.push(`- Verify before committing: \`${config.verifyCommand}\`.`);
   }
   lines.push(
-    `- Commit your implementation on \`${branch}\` with a Conventional Commit, then move the ticket to \`${join(config.ticketsRoot, 'done')}\` (or prune completed specs) and leave \`${branch}\` ready to merge.`,
+    `- Commit your implementation on \`${branch}\` with a Conventional Commit. Do NOT merge into master/main or remove the worktree yourself.`,
   );
+  if (dashboardUrl) {
+    lines.push(
+      `- When ready for the spawner to review, merge, and clean up, notify the dashboard:`,
+      `  \`curl -fsS -X POST ${dashboardUrl}/api/handoff -H "Content-Type: application/json" -d '{"id":"${ticket.id}","commit":"<short-hash>","summary":"<short summary>"}'\``,
+    );
+  }
   return lines.join('\n');
 }
