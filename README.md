@@ -1,26 +1,32 @@
 # agy-tickets
 
-Lightweight, zero-dependency local ticket board, backlog manager, reactive watcher, and Antigravity worktree auto-spawner. Runs directly on Node `>= 22.18` with no `node_modules` and no build step.
+Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs directly on Node `>= 22.18` with no `node_modules` and no build step.
 
 ## Features
-- **Local-first Kanban + Backlog (`docs/tickets/{backlog,todo,in-progress,done}`):** Folder is status; specs auto-prune from `done/` once every sibling ticket of that spec completes.
-- **High performance:** `mtimeMs` + `size` parse cache per ticket file, per-folder `fs.watch` triggers, and in-memory static UI buffers.
-- **Structured terminal event logs:** Timestamped `[HH:MM:SS] <event> key=value` logs (or NDJSON with `--json`) for server lifecycle, SSE clients, filesystem changes, moves, prunes, worktrees, and agent spawns.
-- **Mode 1 (`--wait-claim`):** Zero-polling reactive watcher that sleeps on `in-progress/` and exits the instant a ticket is claimed, waking the current Antigravity session.
-- **Mode 2 (`--auto-spawn`) + unified `--wait` / `--wait-handoff`:** Creates an isolated git worktree (`ticket/<id>`) and calls Antigravity's `ConversationService/CreateConversation` API (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, defaulting to `gemini-4-hydrogen-medium`) to spawn a fresh agent conversation. Polls `GetConversation` for live `Agent: Working` / `Agent: Idle / Waiting` card badges without auto-completing tickets on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running). Workers explicitly report completion or blockers via `POST /api/handoff` (`ready` / `blocked`), waking `--wait` / `--wait-handoff` so the spawner can review, merge, and call `POST /api/finalize`. When the UI `Auto-spawn` toggle is `Off`, `--wait` / `--wait-handoff` automatically wakes on local ticket claims (`CLAIM <id>: <title>`) instead.
+- **Local-first Kanban + Backlog (`docs/tickets/{backlog,todo,in-progress,done}`):** Folder is status; completed specs auto-prune from `done/` once every sibling ticket of that spec finishes (skipping active worktrees until merged).
+- **Unified reactive loop (`--wait` / `--wait-handoff`):** Follows the dashboard UI's `Auto-spawn` toggle using unlimited long-polling (`node:http`). When `Auto-spawn` is **Off**, dragging a ticket to `In Progress` wakes the listener with `CLAIM <id>: <title>`; when **On**, it spawns an isolated worktree agent and waits for explicit handoff (`HANDOFF <id> ... reason=handoff|blocked`).
+- **Worktree orchestration & safety:**
+  - **Scope conflict detection:** Highlights overlapping `Scope:` paths/directories/globs across `in-progress` tickets (`Conflict: <keys>`).
+  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency`.
+  - **Per-ticket `- **Model:**` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`) and tier aliases (`flash_lite`, `flash`, `pro`), with automatic fallback retries on quota/429 errors.
+  - **Observational turn polling:** Polls `GetConversation` for `Agent: Working` / `Agent: Idle <N>m` badges without auto-completing on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running).
+  - **Pre-handoff guard & merge review:** Rejects `ready` handoffs on dirty or zero-commit worktrees (HTTP `409`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, and merges/cleans up/archives in one step via `--merge`.
+- **Built-in stdio MCP server (`--mcp`):** Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket` over newline-delimited JSON-RPC 2.0.
+- **Zero-build UI:** `Board` (`B`), `List` (`L`), `Backlog` (`G`), SVG Dependency `Graph` (`D`), `Cmd/Ctrl+K` Command Palette, inline drawer editing, live SSE event logs (`O`), opt-in browser desktop notifications (`Alerts`), and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
-## Add as a Git Submodule
+## Quickstart (Git Submodule)
 
 ```bash
 git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
+node tools/agy-tickets/src/cli.ts --doctor
 ```
 
 `--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
 
-## Optional `agy-tickets.json`
+## Configuration (`agy-tickets.json`)
 
-Place at the host repository root to customize paths or worker prompt commands:
+Place at the host repository root to customize paths, concurrency, fallback models, or worker prompt commands:
 
 ```json
 {
@@ -28,13 +34,16 @@ Place at the host repository root to customize paths or worker prompt commands:
   "specsDir": "docs/specs",
   "worktreesDir": "../my-repo-worktrees",
   "branchPrefix": "ticket/",
-  "model": "flash",
+  "model": "gemini-4-hydrogen-medium",
+  "maxConcurrency": 2,
+  "fallbackModels": ["gemini-4-hydrogen-medium", "flash"],
+  "staleMinutes": 10,
   "worktreeSetupCommand": "pnpm install --prefer-offline",
   "verifyCommand": "just check && just lint && just test"
 }
 ```
 
-## CLI Usage
+## CLI Reference
 
 ```text
 agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor]
@@ -47,6 +56,10 @@ agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [
             [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]
 ```
+
+## Agent Usage
+
+Launch the dashboard daemon from an **Antigravity agent shell** so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID` are inherited. See [AGENTS.md](AGENTS.md) and [skills/ticket-board/SKILL.md](skills/ticket-board/SKILL.md) for the `--status` / `--auto-spawn` / `--wait` / `--merge` loop.
 
 ## Tests
 
