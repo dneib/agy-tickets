@@ -117,14 +117,16 @@ test('server serves static UI, SSE, backlog create, auto-spawn worktree, live ag
       const createCallsAfter = agCalls.filter((c) => c.path.endsWith('/CreateConversation')).length;
       assert.equal(createCallsAfter, 1);
 
-      // Config toggle
+      // Config toggle + model update
       const cfgRes = await fetch(`${handle.url}/api/config`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ autoSpawn: false }),
+        body: JSON.stringify({ autoSpawn: false, model: 'gemini-4-hydrogen-medium' }),
       });
       assert.equal(cfgRes.status, 200);
-      assert.equal(((await cfgRes.json()) as DashboardSnapshot).automation.autoSpawn, false);
+      const cfgSnap = (await cfgRes.json()) as DashboardSnapshot;
+      assert.equal(cfgSnap.automation.autoSpawn, false);
+      assert.equal(cfgSnap.automation.model, 'gemini-4-hydrogen-medium');
 
       assert.match(logged, /server\.start/);
       assert.match(logged, /ticket\.create/);

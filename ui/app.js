@@ -14,6 +14,7 @@ const backlogCountEl = document.getElementById('backlog-count');
 const backlogBarEl = document.getElementById('backlog-bar');
 const backlogFormEl = document.getElementById('backlog-form');
 const backlogInputEl = document.getElementById('backlog-input');
+const modelSelectEl = document.getElementById('model-select');
 const autoSpawnBtn = document.getElementById('auto-spawn-btn');
 const toastEl = document.getElementById('toast');
 const pruneDoneBtn = document.getElementById('prune-done');
@@ -150,6 +151,15 @@ async function toggleAutoSpawn() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ autoSpawn: next }),
+  });
+  if (res.ok) render(await res.json());
+}
+
+async function setAgentModel(model) {
+  const res = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
   });
   if (res.ok) render(await res.json());
 }
@@ -299,6 +309,14 @@ function render(snapshot) {
 
   const autoOn = Boolean(snapshot.automation && snapshot.automation.autoSpawn);
   const agReady = Boolean(snapshot.automation && snapshot.automation.antigravityReady);
+  const activeModel = (snapshot.automation && snapshot.automation.model) || 'gemini-4-hydrogen-medium';
+  if (![...modelSelectEl.options].some((opt) => opt.value === activeModel)) {
+    const customOpt = document.createElement('option');
+    customOpt.value = activeModel;
+    customOpt.textContent = activeModel;
+    modelSelectEl.appendChild(customOpt);
+  }
+  modelSelectEl.value = activeModel;
   autoSpawnBtn.setAttribute('aria-pressed', String(autoOn));
   autoSpawnBtn.textContent = 'Auto-spawn: ' + (autoOn ? 'On' : 'Off');
   autoSpawnBtn.title = agReady
@@ -440,6 +458,7 @@ viewBoardBtn.addEventListener('click', () => { viewMode = 'board'; localStorage.
 viewListBtn.addEventListener('click', () => { viewMode = 'list'; localStorage.setItem('ticketsViewMode', 'list'); if (latest) render(latest); });
 viewBacklogBtn.addEventListener('click', () => { viewMode = 'backlog'; localStorage.setItem('ticketsViewMode', 'backlog'); if (latest) render(latest); });
 autoSpawnBtn.addEventListener('click', () => { void toggleAutoSpawn(); });
+modelSelectEl.addEventListener('change', () => { void setAgentModel(modelSelectEl.value); });
 pruneDoneBtn.addEventListener('click', () => { void pruneDoneTickets(); });
 filterEl.addEventListener('input', () => { if (latest) render(latest); });
 drawerCloseEl.addEventListener('click', () => { selectedTicketId = null; if (latest) render(latest); });
@@ -449,7 +468,7 @@ drawerBackdropEl.addEventListener('click', (e) => {
 
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement ? document.activeElement.tagName : '';
-  const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
+  const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   if (e.key === 'Escape') {
     if (selectedTicketId) { selectedTicketId = null; if (latest) render(latest); }
     else if (inInput && document.activeElement instanceof HTMLElement) { document.activeElement.blur(); }

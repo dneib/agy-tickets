@@ -79,7 +79,7 @@ export function loadProjectConfig(
     specsRoot,
     worktreesDir,
     branchPrefix: raw.branchPrefix ?? 'ticket/',
-    model: options.model ?? raw.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? 'flash',
+    model: options.model ?? raw.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? 'gemini-4-hydrogen-medium',
     worktreeSetupCommand: raw.worktreeSetupCommand ?? '',
     verifyCommand: raw.verifyCommand ?? '',
   };
@@ -88,7 +88,7 @@ export function loadProjectConfig(
 /** Reads documented Antigravity Language Server credentials from environment variables. */
 export function resolveAntigravityConfig(
   overrides?: Partial<AntigravityConfig> | null,
-  fallbackModel = 'flash',
+  fallbackModel = 'gemini-4-hydrogen-medium',
 ): AntigravityConfig | null {
   if (overrides === null) return null;
   const lsAddress = overrides?.lsAddress ?? process.env['ANTIGRAVITY_LS_ADDRESS'] ?? '';

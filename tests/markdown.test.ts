@@ -38,6 +38,16 @@ test('slugifyTitle and serializeBacklogTicket produce clean backlog files', () =
   assert.equal(slugifyTitle('  Fix Mute Shortcut! '), 'fix-mute-shortcut');
   assert.match(serializeBacklogTicket('Idea'), /# Backlog — Idea/);
   assert.match(serializeBacklogTicket('Idea'), /- \*\*Spec:\*\* none/);
+
+  const backlogParsed = parseTicketMarkdown(
+    'backlog-test-issue',
+    'backlog',
+    '# Backlog — Verify flow\n\n- **Spec:** none\n',
+    '2026-12-11T00:00:00.000Z',
+  );
+  assert.equal(backlogParsed.key, 'BACKLOG');
+  assert.equal(backlogParsed.title, 'Verify flow');
+  assert.equal(backlogParsed.epic, 'Backlog');
 });
 
 test('upsertTicketField inserts and updates metadata without clobbering body', () => {
