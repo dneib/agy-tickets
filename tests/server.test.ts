@@ -144,26 +144,67 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
         true,
       );
 
-      // Polling running -> idle emits automatic idle handoff
+      // Polling running -> idle stays observational and does NOT auto-complete or wake wait-handoff
       await fetch(`${handle.url}/api/move`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: 'feat-T02-idle', to: 'in-progress' }),
       });
-      const idleWaitPromise = fetch(`${handle.url}/api/wait-handoff?timeout=5`);
-      setTimeout(() => {
-        mockRunState = 'RUN_STATE_IDLE';
-      }, 80);
-      const idleRes = await idleWaitPromise;
-      assert.equal(idleRes.status, 200);
-      const idleEvt = (await idleRes.json()) as HandoffEvent;
-      assert.equal(idleEvt.ticketId, 'feat-T02-idle');
-      assert.equal(idleEvt.reason, 'idle');
+      await fetch(`${handle.url}/api/tickets`);
+      mockRunState = 'RUN_STATE_IDLE';
+      const noIdleHandoff = await fetch(`${handle.url}/api/wait-handoff?timeout=0.25`);
+      assert.equal(noIdleHandoff.status, 204);
+      assert.equal(existsSync(join(ticketsRoot, 'in-progress', 'feat-T02-idle.md')), true);
+      const t02Snap = (await (await fetch(`${handle.url}/api/tickets`)).json()) as DashboardSnapshot;
+      const t02 = t02Snap.tickets.find((t) => t.id === 'feat-T02-idle');
+      assert.equal(t02?.agentState, 'idle');
+
+      // Moving un-handed-off idle ticket to done warns that /api/handoff has not been called
+      const idleDoneRes = await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'done' }),
+      });
+      const idleDoneSnap = (await idleDoneRes.json()) as DashboardSnapshot & { warning?: string };
+      assert.match(idleDoneSnap.warning ?? '', /not called \/api\/handoff yet/i);
+      await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', to: 'in-progress' }),
+      });
+
+      // Explicit blocked handoff keeps ticket in-progress and wakes wait-handoff with reason=blocked
+      const blockedWait = fetch(`${handle.url}/api/wait-handoff?timeout=5`);
+      const blockedRes = await fetch(`${handle.url}/api/handoff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', status: 'blocked', summary: 'Waiting on API key' }),
+      });
+      assert.equal(blockedRes.status, 200);
+      assert.equal(existsSync(join(ticketsRoot, 'in-progress', 'feat-T02-idle.md')), true);
+      const blockedEvt = (await (await blockedWait).json()) as HandoffEvent;
+      assert.equal(blockedEvt.ticketId, 'feat-T02-idle');
+      assert.equal(blockedEvt.reason, 'blocked');
+
+      // Explicit ready handoff moves ticket to done and wakes wait-handoff with reason=handoff
+      const readyWait = fetch(`${handle.url}/api/wait-handoff?timeout=5`);
+      const readyRes = await fetch(`${handle.url}/api/handoff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T02-idle', commit: 'def5678', summary: 'Completed after background tasks' }),
+      });
+      assert.equal(readyRes.status, 200);
+      assert.equal(existsSync(join(ticketsRoot, 'done', 'feat-T02-idle.md')), true);
+      const readyEvt = (await (await readyWait).json()) as HandoffEvent;
+      assert.equal(readyEvt.ticketId, 'feat-T02-idle');
+      assert.equal(readyEvt.reason, 'handoff');
+      assert.equal(readyEvt.commit, 'def5678');
 
       // /api/logs exposes structured ring buffer
       const logsRes = await fetch(`${handle.url}/api/logs`);
       assert.equal(logsRes.status, 200);
       const logs = (await logsRes.json()) as LogEntry[];
+      assert.equal(logs.some((l) => l.event === 'agent.state'), true);
       assert.equal(logs.some((l) => l.event === 'server.start'), true);
       assert.equal(logs.some((l) => l.event === 'agent.handoff'), true);
       assert.match(logged, /ticket\.finalize/);

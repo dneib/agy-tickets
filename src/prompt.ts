@@ -32,12 +32,15 @@ export function buildTicketPrompt(
     lines.push(`- Verify before committing: \`${config.verifyCommand}\`.`);
   }
   lines.push(
-    `- Commit your implementation on \`${branch}\` with a Conventional Commit. Do NOT merge into master/main or remove the worktree yourself.`,
+    `- Commit your implementation on \`${branch}\` with a Conventional Commit only after all verification commands and background tasks have finished and passed.`,
+    `- Do NOT move or delete ticket files under \`docs/tickets/\`, merge into master/main, or remove the worktree yourself — the dashboard and spawner own those transitions.`,
   );
   if (dashboardUrl) {
     lines.push(
-      `- When ready for the spawner to review, merge, and clean up, notify the dashboard:`,
+      `- When all checks pass and your commit is ready for the spawner to review, merge, and clean up, notify the dashboard:`,
       `  \`curl -fsS -X POST ${dashboardUrl}/api/handoff -H "Content-Type: application/json" -d '{"id":"${ticket.id}","commit":"<short-hash>","summary":"<short summary>"}'\``,
+      `- If you hit a blocker and cannot proceed, report it instead of leaving the ticket silent:`,
+      `  \`curl -fsS -X POST ${dashboardUrl}/api/handoff -H "Content-Type: application/json" -d '{"id":"${ticket.id}","status":"blocked","summary":"<blocker reason>"}'\``,
     );
   }
   return lines.join('\n');

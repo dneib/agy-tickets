@@ -188,7 +188,6 @@ export async function startDashboardServer(options: {
   const recentLogs: LogEntry[] = [];
   const handoffQueue: HandoffEvent[] = [];
   const handoffWaiters = new Set<(evt: HandoffEvent | null) => void>();
-  const emittedHandoffs = new Set<string>();
   const lastRunStates = new Map<string, AgentRunState>();
 
   let autoSpawn = Boolean(options.autoSpawn);
@@ -226,6 +225,17 @@ export async function startDashboardServer(options: {
       selectedModel,
     );
 
+  const shouldTrackAgent = (t: {
+    conversationId: string;
+    handoff: string;
+    status: TicketStatus;
+  }): boolean =>
+    Boolean(
+      t.conversationId &&
+        t.handoff !== 'merged' &&
+        (t.status === 'in-progress' || (t.status === 'done' && t.handoff !== 'ready')),
+    );
+
   const buildSnapshot = async (enrichAgentState = false): Promise<DashboardSnapshot> => {
     const ag = currentAgConfig();
     const snapshot = store.scan({
@@ -235,13 +245,12 @@ export async function startDashboardServer(options: {
     });
     if (enrichAgentState && ag) {
       const now = Date.now();
-      const active = snapshot.tickets.filter(
-        (t) => t.status === 'in-progress' && t.conversationId,
-      );
+      const active = snapshot.tickets.filter(shouldTrackAgent);
       await Promise.all(
         active.map(async (ticket) => {
           const cached = agentStateCache.get(ticket.conversationId);
           if (cached && now - cached.checkedAt < AGENT_STATE_TTL_MS) {
+            if (!lastRunStates.has(ticket.id)) lastRunStates.set(ticket.id, cached.state);
             ticket.agentState = cached.state;
             return;
           }
@@ -264,7 +273,6 @@ export async function startDashboardServer(options: {
   };
 
   const emitHandoff = (evt: HandoffEvent): void => {
-    emittedHandoffs.add(evt.ticketId);
     logger.log('agent.handoff', {
       ticket: evt.ticketId,
       reason: evt.reason,
@@ -293,9 +301,7 @@ export async function startDashboardServer(options: {
       ? setInterval(() => {
           const ag = currentAgConfig();
           if (!ag) return;
-          const active = store
-            .scan()
-            .tickets.filter((t) => t.status === 'in-progress' && t.conversationId);
+          const active = store.scan().tickets.filter(shouldTrackAgent);
           for (const ticket of active) {
             void getConversationRunState(ag, ticket.conversationId).then((nextState) => {
               const prevState = lastRunStates.get(ticket.id);
@@ -304,27 +310,8 @@ export async function startDashboardServer(options: {
                 state: nextState,
                 checkedAt: Date.now(),
               });
-              if (
-                prevState === 'running' &&
-                nextState === 'idle' &&
-                !emittedHandoffs.has(ticket.id)
-              ) {
-                const ticketPath = join(config.ticketsRoot, 'in-progress', `${ticket.id}.md`);
-                if (existsSync(ticketPath)) {
-                  upsertTicketField(ticketPath, 'Handoff', 'ready');
-                }
-                store.move(ticket.id, 'done', true);
-                emitHandoff({
-                  ticketId: ticket.id,
-                  branch: ticket.branch,
-                  worktree: ticket.worktree,
-                  conversationId: ticket.conversationId,
-                  spawnerId: ticket.spawnerId,
-                  commit: ticket.implementedIn,
-                  summary: 'Spawned agent finished and became idle',
-                  reason: 'idle',
-                  ts: new Date().toISOString(),
-                });
+              if (prevState !== undefined && prevState !== nextState) {
+                logger.log('agent.state', { ticket: ticket.id, from: prevState, to: nextState });
                 void broadcast();
               }
             });
@@ -392,11 +379,19 @@ export async function startDashboardServer(options: {
 
           let warning: string | undefined;
           const ag = currentAgConfig();
-          if (to === 'done' && preTicket?.conversationId && ag) {
-            const state = await getConversationRunState(ag, preTicket.conversationId);
+          if (
+            to === 'done' &&
+            preTicket?.conversationId &&
+            preTicket.handoff !== 'ready' &&
+            preTicket.handoff !== 'merged'
+          ) {
+            const state = ag ? await getConversationRunState(ag, preTicket.conversationId) : 'unknown';
             if (state === 'running') {
-              warning = `Agent ${preTicket.conversationId.slice(0, 12)} is still running — wait for handoff before merging`;
+              warning = `Agent ${preTicket.conversationId.slice(0, 12)} is still running — wait for /api/handoff before merging`;
               logger.log('ticket.move.warning', { ticket: id, reason: 'agent-still-running' });
+            } else {
+              warning = `Agent ${preTicket.conversationId.slice(0, 12)} has not called /api/handoff yet (may still have background tasks running)`;
+              logger.log('ticket.move.warning', { ticket: id, reason: 'handoff-not-received' });
             }
           }
 
@@ -479,6 +474,7 @@ export async function startDashboardServer(options: {
           const id = typeof body['id'] === 'string' ? body['id'] : '';
           const commit = typeof body['commit'] === 'string' ? body['commit'].trim() : '';
           const summary = typeof body['summary'] === 'string' ? body['summary'].trim() : '';
+          const status = body['status'] === 'blocked' ? 'blocked' : 'ready';
           const ticket = store.scan().tickets.find((t) => t.id === id);
           if (!ticket) {
             res.writeHead(404).end('Ticket not found');
@@ -486,10 +482,10 @@ export async function startDashboardServer(options: {
           }
           const currentPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
           if (existsSync(currentPath)) {
-            if (commit) upsertTicketField(currentPath, 'Implemented in', commit);
-            upsertTicketField(currentPath, 'Handoff', 'ready');
+            if (status === 'ready' && commit) upsertTicketField(currentPath, 'Implemented in', commit);
+            upsertTicketField(currentPath, 'Handoff', status);
           }
-          if (ticket.status !== 'done') {
+          if (status === 'ready' && ticket.status !== 'done') {
             store.move(ticket.id, 'done', true);
           }
           const handoff: HandoffEvent = {
@@ -499,8 +495,10 @@ export async function startDashboardServer(options: {
             conversationId: ticket.conversationId,
             spawnerId: ticket.spawnerId,
             commit: commit || ticket.implementedIn,
-            summary: summary || 'Ready for spawner review and merge',
-            reason: 'handoff',
+            summary:
+              summary ||
+              (status === 'blocked' ? 'Agent reported a blocker' : 'Ready for spawner review and merge'),
+            reason: status === 'blocked' ? 'blocked' : 'handoff',
             ts: new Date().toISOString(),
           };
           emitHandoff(handoff);

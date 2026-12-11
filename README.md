@@ -7,7 +7,7 @@ Lightweight, zero-dependency local ticket board, backlog manager, reactive watch
 - **High performance:** `mtimeMs` + `size` parse cache per ticket file, per-folder `fs.watch` triggers, and in-memory static UI buffers.
 - **Structured terminal event logs:** Timestamped `[HH:MM:SS] <event> key=value` logs (or NDJSON with `--json`) for server lifecycle, SSE clients, filesystem changes, moves, prunes, worktrees, and agent spawns.
 - **Mode 1 (`--wait-claim`):** Zero-polling reactive watcher that sleeps on `in-progress/` and exits the instant a ticket is claimed, waking the current Antigravity session.
-- **Mode 2 (`--auto-spawn`):** Creates an isolated git worktree (`ticket/<id>`) and calls Antigravity's `ConversationService/CreateConversation` API (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`) to spawn a fresh agent conversation. Also polls `GetConversation` for live `Running` / `Idle` card badges.
+- **Mode 2 (`--auto-spawn`):** Creates an isolated git worktree (`ticket/<id>`) and calls Antigravity's `ConversationService/CreateConversation` API (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, defaulting to `gemini-4-hydrogen-medium`) to spawn a fresh agent conversation. Polls `GetConversation` for live `Agent: Working` / `Agent: Idle / Waiting` card badges without auto-completing tickets on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running). Workers explicitly report completion or blockers via `POST /api/handoff` (`ready` / `blocked`), waking `--wait-handoff` so the spawner can review, merge, and call `POST /api/finalize`.
 
 ## Add as a Git Submodule
 

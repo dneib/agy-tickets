@@ -36,3 +36,7 @@ mv docs/tickets/in-progress/<ticket>.md docs/tickets/done/<ticket>.md
 
 - Once **this ticket completes its `Spec:`** (no sibling tickets for that spec remain in `backlog/`, `todo/`, or `in-progress/`), prune all tickets for that spec (`rm` or `agy-tickets --prune`), keeping local `docs/specs/<slug>.md` and git commit history as the permanent record.
 - Commit code/tests with a Conventional Commit passing repo hooks.
+
+## Worktree / Auto-Spawn Mode
+- If you were spawned in a dedicated ticket worktree (`--auto-spawn`), do **not** move or delete files under `docs/tickets/`, merge into `master`/`main`, or remove the worktree yourself.
+- Wait for all background tasks and verification commands to finish and pass before committing on your ticket branch, then notify the dashboard via `POST /api/handoff` (`commit` + `summary`, or `"status":"blocked"` if stuck).
