@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import test from 'node:test';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 import { createLogger } from '../src/logger.ts';
 import { startDashboardServer } from '../src/server.ts';
 import type { DashboardSnapshot, HandoffEvent, LogEntry } from '../src/types.ts';
@@ -241,6 +244,39 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       });
       const noClaimRes = await fetch(`${handle.url}/api/wait-handoff?timeout=0.2`);
       assert.equal(noClaimRes.status, 204);
+
+      // CLI --status, --handoff, and --finalize work cleanly against a running server
+      const repoCwd = resolve(import.meta.dirname, '..');
+      const { stdout: statusOut } = await execFileAsync(
+        'node',
+        ['src/cli.ts', '--status', '--port', String(handle.port)],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(statusOut, /RUNNING .*autoSpawn=true/);
+
+      const { stdout: handoffCliOut } = await execFileAsync(
+        'node',
+        [
+          'src/cli.ts',
+          '--handoff',
+          'feat-T02-idle',
+          '--port',
+          String(handle.port),
+          '--commit',
+          'cli999',
+          '--summary',
+          'CLI handoff',
+        ],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(handoffCliOut, /HANDOFF_SENT feat-T02-idle status=ready commit=cli999/);
+
+      const { stdout: finalizeCliOut } = await execFileAsync(
+        'node',
+        ['src/cli.ts', '--finalize', 'feat-T02-idle', '--port', String(handle.port)],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(finalizeCliOut, /FINALIZED feat-T02-idle/);
 
       // /api/logs exposes structured ring buffer
       const logsRes = await fetch(`${handle.url}/api/logs`);

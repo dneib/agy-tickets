@@ -6,7 +6,7 @@ import { loadProjectConfig } from './config.ts';
 import { createLogger } from './logger.ts';
 import { startDashboardServer } from './server.ts';
 import { TicketStore } from './store.ts';
-import type { HandoffEvent } from './types.ts';
+import type { DashboardSnapshot, HandoffEvent } from './types.ts';
 import { STATUSES } from './types.ts';
 import { waitForClaim } from './watcher.ts';
 
@@ -15,6 +15,7 @@ interface CliArgs {
   init: boolean;
   once: boolean;
   prune: boolean;
+  status: boolean;
   waitClaim: boolean;
   waitHandoff: boolean;
   autoSpawn: boolean;
@@ -26,6 +27,12 @@ interface CliArgs {
   model?: string;
   worktreeDir?: string;
   root?: string;
+  handoffId?: string;
+  finalizeId?: string;
+  commit?: string;
+  summary?: string;
+  blocked: boolean;
+  noArchive: boolean;
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -33,6 +40,7 @@ function parseCliArgs(argv: string[]): CliArgs {
   let init = false;
   let once = false;
   let prune = false;
+  let status = false;
   let waitClaim = false;
   let waitHandoff = false;
   let autoSpawn = false;
@@ -44,6 +52,12 @@ function parseCliArgs(argv: string[]): CliArgs {
   let model: string | undefined;
   let worktreeDir: string | undefined;
   let root: string | undefined;
+  let handoffId: string | undefined;
+  let finalizeId: string | undefined;
+  let commit: string | undefined;
+  let summary: string | undefined;
+  let blocked = false;
+  let noArchive = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -51,11 +65,14 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--init') init = true;
     else if (arg === '--once') once = true;
     else if (arg === '--prune') prune = true;
+    else if (arg === '--status') status = true;
     else if (arg === '--wait-claim') waitClaim = true;
     else if (arg === '--wait-handoff' || arg === '--wait') waitHandoff = true;
     else if (arg === '--auto-spawn') autoSpawn = true;
     else if (arg === '--quiet' || arg === '-q') quiet = true;
     else if (arg === '--json') json = true;
+    else if (arg === '--blocked') blocked = true;
+    else if (arg === '--no-archive') noArchive = true;
     else if (arg === '--port' && argv[i + 1]) port = Number(argv[++i]);
     else if (arg === '--timeout' && argv[i + 1]) timeout = Number(argv[++i]);
     else if (arg === '--ignore' && argv[i + 1]) {
@@ -68,12 +85,17 @@ function parseCliArgs(argv: string[]): CliArgs {
     } else if (arg === '--model' && argv[i + 1]) model = argv[++i];
     else if (arg === '--worktree-dir' && argv[i + 1]) worktreeDir = argv[++i];
     else if (arg === '--root' && argv[i + 1]) root = argv[++i];
+    else if (arg === '--handoff' && argv[i + 1]) handoffId = argv[++i];
+    else if (arg === '--finalize' && argv[i + 1]) finalizeId = argv[++i];
+    else if (arg === '--commit' && argv[i + 1]) commit = argv[++i];
+    else if (arg === '--summary' && argv[i + 1]) summary = argv[++i];
   }
   return {
     help,
     init,
     once,
     prune,
+    status,
     waitClaim,
     waitHandoff,
     autoSpawn,
@@ -85,6 +107,12 @@ function parseCliArgs(argv: string[]): CliArgs {
     model,
     worktreeDir,
     root,
+    handoffId,
+    finalizeId,
+    commit,
+    summary,
+    blocked,
+    noArchive,
   };
 }
 
@@ -112,7 +140,7 @@ function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: strin
   const hostSkillsDir = join(repoRoot, '.agents', 'skills');
   const moduleSkillsDir = resolve(import.meta.dirname, '..', 'skills');
   mkdirSync(hostSkillsDir, { recursive: true });
-  for (const skill of ['to-spec', 'to-tickets', 'implement-ticket']) {
+  for (const skill of ['to-spec', 'to-tickets', 'implement-ticket', 'ticket-board']) {
     const target = join(hostSkillsDir, skill);
     if (existsSync(target)) {
       actions.push(`kept existing host skill .agents/skills/${skill}`);
@@ -131,8 +159,84 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--wait | --wait-handoff [--port <n>] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked]] [--finalize <id> [--no-archive]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]',
     );
+    return;
+  }
+
+  if (args.status) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${args.port}/api/tickets`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const snap = (await res.json()) as DashboardSnapshot;
+      if (args.json) {
+        console.log(JSON.stringify({ running: true, port: args.port, ...snap }, null, 2));
+      } else {
+        console.log(
+          `RUNNING url=http://127.0.0.1:${args.port} autoSpawn=${snap.automation.autoSpawn} antigravity=${snap.automation.antigravityReady} model=${snap.automation.model} backlog=${snap.counts.backlog} todo=${snap.counts.todo} inProgress=${snap.counts.inProgress} done=${snap.counts.done}`,
+        );
+      }
+    } catch {
+      if (args.json) {
+        console.log(JSON.stringify({ running: false, port: args.port }, null, 2));
+      } else {
+        console.log(`STOPPED port=${args.port}`);
+      }
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (args.handoffId) {
+    const status = args.blocked ? 'blocked' : 'ready';
+    const res = await fetch(`http://127.0.0.1:${args.port}/api/handoff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: args.handoffId,
+        commit: args.commit ?? '',
+        summary: args.summary ?? '',
+        status,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`handoff HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as DashboardSnapshot & { handoff?: HandoffEvent };
+    if (args.json) {
+      console.log(JSON.stringify(data.handoff ?? data, null, 2));
+    } else {
+      console.log(
+        `HANDOFF_SENT ${args.handoffId} status=${status} commit=${data.handoff?.commit || args.commit || 'none'}`,
+      );
+    }
+    return;
+  }
+
+  if (args.finalizeId) {
+    const res = await fetch(`http://127.0.0.1:${args.port}/api/finalize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: args.finalizeId,
+        archive: !args.noArchive,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`finalize HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as DashboardSnapshot & { pruned?: string[] };
+    if (args.json) {
+      console.log(JSON.stringify({ id: args.finalizeId, pruned: data.pruned ?? [] }, null, 2));
+    } else {
+      console.log(
+        `FINALIZED ${args.finalizeId} pruned=${data.pruned?.length ? data.pruned.join(',') : 'none'}`,
+      );
+    }
     return;
   }
 
@@ -238,14 +342,26 @@ async function main(): Promise<void> {
   }
 
   const logger = createLogger({ quiet: args.quiet, json: args.json });
-  const handle = await startDashboardServer({
-    config,
-    port: args.port,
-    autoSpawn: args.autoSpawn,
-    model: args.model,
-    worktreeRoot: args.worktreeDir,
-    logger,
-  });
+  let handle;
+  try {
+    handle = await startDashboardServer({
+      config,
+      port: args.port,
+      autoSpawn: args.autoSpawn,
+      model: args.model,
+      worktreeRoot: args.worktreeDir,
+      logger,
+    });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+      console.error(
+        `Port ${args.port} is already in use — run with --status to inspect or --port <n>`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    throw err;
+  }
 
   const shutdown = (): void => {
     void handle.close().then(() => process.exit(0));
