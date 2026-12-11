@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { get as httpGet } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadProjectConfig, resolveAntigravityConfig } from './config.ts';
@@ -283,15 +284,33 @@ async function main(): Promise<void> {
 
   if (args.waitHandoff) {
     const query = args.timeout ? `?timeout=${args.timeout}` : '';
-    const res = await fetch(`http://127.0.0.1:${args.port}/api/wait-handoff${query}`);
-    if (res.status === 204) {
+    const { status, body } = await new Promise<{ status: number; body: string }>(
+      (resolveReq, rejectReq) => {
+        const req = httpGet(
+          `http://127.0.0.1:${args.port}/api/wait-handoff${query}`,
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () =>
+              resolveReq({
+                status: res.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString('utf8'),
+              }),
+            );
+          },
+        );
+        req.setTimeout(0);
+        req.on('error', rejectReq);
+      },
+    );
+    if (status === 204) {
       process.exitCode = 124;
       return;
     }
-    if (!res.ok) {
-      throw new Error(`wait-handoff HTTP ${res.status}: ${await res.text()}`);
+    if (status < 200 || status >= 300) {
+      throw new Error(`wait-handoff HTTP ${status}: ${body}`);
     }
-    const evt = (await res.json()) as HandoffEvent;
+    const evt = JSON.parse(body) as HandoffEvent;
     if (args.json) {
       console.log(JSON.stringify(evt, null, 2));
     } else if (evt.reason === 'claim') {
