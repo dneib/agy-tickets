@@ -17,13 +17,17 @@ export interface TicketSummary {
   blockedBy: string[];
   blocked: boolean;
   scope: string[];
+  model: string;
   implementedIn: string;
   branch: string;
   worktree: string;
   conversationId: string;
   spawnerId: string;
+  spawnedAt: string;
   handoff: string;
   agentState?: AgentRunState;
+  agentUpdatedAt?: string;
+  conflictsWith?: string[];
   criteria: string[];
   updatedAt: string;
 }
@@ -56,6 +60,9 @@ export interface ProjectConfig {
   worktreesDir: string;
   branchPrefix: string;
   model: string;
+  maxConcurrency: number;
+  fallbackModels: string[];
+  staleMinutes: number;
   worktreeSetupCommand: string;
   verifyCommand: string;
 }
@@ -71,6 +78,9 @@ export interface DashboardAutomation {
   autoSpawn: boolean;
   antigravityReady: boolean;
   model: string;
+  maxConcurrency?: number;
+  fallbackModels?: string[];
+  staleMinutes?: number;
 }
 
 export interface DashboardSnapshot {
@@ -99,6 +109,39 @@ export interface SpawnResult {
   branch?: string;
   worktree?: string;
   conversationId?: string;
+  model?: string;
+  fallbackSuggested?: string;
   reused?: boolean;
   error?: string;
+}
+
+export interface WorktreeReview {
+  ticketId: string;
+  branch: string;
+  baseBranch: string;
+  worktree: string;
+  exists: boolean;
+  clean: boolean;
+  dirtyFiles: string[];
+  aheadCount: number;
+  commits: string[];
+  diffStat: string;
+  mergeable: boolean;
+  mergeError?: string;
+}
+
+export interface MetricsRecord {
+  ts: string;
+  event: 'spawn' | 'handoff' | 'blocked' | 'merge' | 'finalize';
+  ticketId: string;
+  model?: string;
+  durationMs?: number;
+  commit?: string;
+}
+
+export interface MetricsSummary {
+  totalEvents: number;
+  totalCompleted: number;
+  avgCycleMs: number;
+  byModel: Record<string, { spawns: number; completed: number; avgCycleMs: number }>;
 }

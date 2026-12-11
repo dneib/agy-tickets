@@ -10,14 +10,19 @@ const specPillsEl = document.getElementById('spec-pills');
 const viewBoardBtn = document.getElementById('view-board');
 const viewListBtn = document.getElementById('view-list');
 const viewBacklogBtn = document.getElementById('view-backlog');
+const viewGraphBtn = document.getElementById('view-graph');
 const backlogCountEl = document.getElementById('backlog-count');
 const backlogBarEl = document.getElementById('backlog-bar');
 const backlogFormEl = document.getElementById('backlog-form');
 const backlogInputEl = document.getElementById('backlog-input');
 const modelSelectEl = document.getElementById('model-select');
+const spawnWaveBtn = document.getElementById('spawn-wave-btn');
 const autoSpawnBtn = document.getElementById('auto-spawn-btn');
+const notifyBtn = document.getElementById('notify-btn');
 const logsBtn = document.getElementById('logs-btn');
+const cmdBtn = document.getElementById('cmd-btn');
 const logsCountEl = document.getElementById('logs-count');
+const metricsSummaryEl = document.getElementById('metrics-summary');
 const logPanelEl = document.getElementById('log-panel');
 const logEntriesEl = document.getElementById('log-entries');
 const logsClearBtn = document.getElementById('logs-clear');
@@ -28,17 +33,25 @@ const drawerBackdropEl = document.getElementById('drawer-backdrop');
 const drawerKeyEl = document.getElementById('drawer-key');
 const drawerBodyEl = document.getElementById('drawer-body');
 const drawerCloseEl = document.getElementById('drawer-close');
+const cmdDialogEl = document.getElementById('cmd-dialog');
+const cmdInputEl = document.getElementById('cmd-input');
+const cmdListEl = document.getElementById('cmd-list');
 
 let latest = null;
 const savedViewMode = localStorage.getItem('ticketsViewMode');
-let viewMode = savedViewMode === 'list' || savedViewMode === 'backlog' ? savedViewMode : 'board';
+let viewMode = savedViewMode === 'list' || savedViewMode === 'backlog' || savedViewMode === 'graph' ? savedViewMode : 'board';
 let selectedSpec = 'all';
 let selectedTicketId = null;
+let editingTicketId = null;
 let draggedTicketId = null;
 let toastTimer = null;
 let logsOpen = localStorage.getItem('ticketsLogsOpen') === 'true';
+let alertsEnabled = localStorage.getItem('ticketsAlerts') === 'true';
+let cmdIndex = 0;
+let cmdResults = [];
 const logLines = [];
 const specCache = new Map();
+const reviewCache = new Map();
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -72,14 +85,58 @@ function setLogsOpen(next) {
 }
 setLogsOpen(logsOpen);
 
-function showToast(message, isError = false) {
-  toastEl.textContent = message;
+function updateNotifyButton() {
+  const active = alertsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  notifyBtn.setAttribute('aria-pressed', String(active));
+  notifyBtn.textContent = 'Alerts: ' + (active ? 'On' : 'Off');
+}
+updateNotifyButton();
+
+function maybeNotify(entry) {
+  if (!alertsEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (entry.event === 'agent.handoff') {
+    new Notification('Ticket Handoff: ' + (entry.fields.ticket || ''), {
+      body: 'Reason: ' + (entry.fields.reason || 'handoff') + (entry.fields.commit ? ' (' + entry.fields.commit + ')' : ''),
+    });
+  } else if (entry.event === 'ticket.claim') {
+    new Notification('Ticket Claimed: ' + (entry.fields.ticket || ''), {
+      body: 'Moved to In Progress while Auto-spawn is Off',
+    });
+  }
+}
+
+async function refreshMetrics() {
+  try {
+    const res = await fetch('/api/metrics');
+    if (!res.ok) return;
+    const m = await res.json();
+    const avgSec = m.avgCycleMs ? Math.round(m.avgCycleMs / 1000) + 's avg' : 'no cycles yet';
+    metricsSummaryEl.textContent = m.totalCompleted + ' completed · ' + avgSec;
+  } catch {
+    // Ignore metrics fetch error
+  }
+}
+
+function showToast(message, isError = false, action = null) {
+  toastEl.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = message;
+  toastEl.appendChild(span);
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'promote-btn';
+    btn.style.marginLeft = '8px';
+    btn.textContent = action.label;
+    btn.addEventListener('click', action.onClick);
+    toastEl.appendChild(btn);
+  }
   toastEl.classList.toggle('error', isError);
   toastEl.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.hidden = true;
-  }, 5000);
+  }, 6000);
 }
 
 function statusIcon(status, blocked) {
@@ -120,19 +177,32 @@ function statusBadge(ticket) {
 }
 
 function agentBadge(ticket) {
+  let tags = '';
+  if (ticket.conflictsWith && ticket.conflictsWith.length > 0) {
+    tags += '<span class="tag conflict">Conflict: ' + esc(ticket.conflictsWith.join(', ')) + '</span>';
+  }
+  if (ticket.model) {
+    tags += '<span class="tag mono">' + esc(ticket.model) + '</span>';
+  }
   let handoffTag = '';
   if (ticket.handoff === 'ready') handoffTag = '<span class="tag ready">Handoff: Ready</span>';
   else if (ticket.handoff === 'blocked') handoffTag = '<span class="tag blocked">Handoff: Blocked</span>';
   else if (ticket.handoff === 'merged') handoffTag = '<span class="tag ready">Merged</span>';
   if (!ticket.conversationId || ticket.handoff === 'ready' || ticket.handoff === 'merged') {
-    return handoffTag;
+    return tags + handoffTag;
   }
-  if (ticket.agentState === 'running') return handoffTag + '<span class="tag running">Agent: Working</span>';
+  const staleLimitMin = (latest && latest.automation && latest.automation.staleMinutes) || 10;
+  const idleMinutes = ticket.agentUpdatedAt
+    ? Math.max(0, Math.floor((Date.now() - new Date(ticket.agentUpdatedAt).getTime()) / 60000))
+    : 0;
+  if (ticket.agentState === 'running') return tags + handoffTag + '<span class="tag running">Agent: Working</span>';
   if (ticket.agentState === 'idle') {
-    return handoffTag + '<span class="tag" title="Antigravity turn is idle — may still be waiting on background tasks or input until /api/handoff is called">Agent: Idle / Waiting</span>';
+    const staleCls = idleMinutes >= staleLimitMin ? ' stale' : '';
+    const idleLabel = idleMinutes > 0 ? 'Agent: Idle ' + idleMinutes + 'm' : 'Agent: Idle / Waiting';
+    return tags + handoffTag + '<span class="tag' + staleCls + '" title="Antigravity turn is idle — may still be waiting on background tasks or input until /api/handoff is called">' + idleLabel + '</span>';
   }
-  if (ticket.agentState === 'cancelling') return handoffTag + '<span class="tag active">Agent: Stopping</span>';
-  return handoffTag + '<span class="tag active">Agent</span>';
+  if (ticket.agentState === 'cancelling') return tags + handoffTag + '<span class="tag active">Agent: Stopping</span>';
+  return tags + handoffTag + '<span class="tag active">Agent</span>';
 }
 
 function filteredTickets(snapshot) {
@@ -167,33 +237,286 @@ async function moveTicket(id, to) {
   }
 }
 
-async function spawnAgent(id) {
+async function spawnAgent(id, modelOverride) {
   const res = await fetch('/api/spawn', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }),
+    body: JSON.stringify(modelOverride ? { id, model: modelOverride } : { id }),
   });
   const snap = await res.json();
   if (snap.tickets) render(snap);
   if (snap.spawn) {
+    const retryAction =
+      !snap.spawn.ok && snap.spawn.fallbackSuggested
+        ? {
+            label: 'Retry ' + snap.spawn.fallbackSuggested,
+            onClick: () => void spawnAgent(id, snap.spawn.fallbackSuggested),
+          }
+        : null;
     showToast(
       snap.spawn.ok
         ? (snap.spawn.reused ? 'Agent already active: ' : 'Spawned agent ') + snap.spawn.conversationId + ' in ' + snap.spawn.branch
         : 'Spawn failed: ' + snap.spawn.error,
       !snap.spawn.ok,
+      retryAction,
     );
   }
+}
+
+async function spawnWave() {
+  const res = await fetch('/api/spawn-wave', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  if (res.ok) {
+    const snap = await res.json();
+    render(snap);
+    const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
+    showToast('Wave spawned ' + count + ' ticket(s)');
+  }
+}
+
+async function mergeTicketWorktree(id) {
+  const res = await fetch('/api/merge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  if (res.ok) {
+    const snap = await res.json();
+    reviewCache.delete(id);
+    render(snap);
+    showToast('Merged ' + id + ' (' + (snap.merged ? snap.merged.commit : '') + ')');
+  } else if (viewMode === 'graph') {
+    if (!items.length) {
+      workspaceEl.innerHTML = '<div class="empty-board"><strong>No issues to graph</strong>Create tickets or clear filters to inspect dependencies.</div>';
+    } else {
+      const byId = new Map(items.map((t) => [t.id, t]));
+      const depthMemo = new Map();
+      const getDepth = (id, seen = new Set()) => {
+        if (depthMemo.has(id)) return depthMemo.get(id);
+        if (seen.has(id)) return 0;
+        seen.add(id);
+        const item = byId.get(id);
+        if (!item || !item.blockedBy.length) return 0;
+        const d = 1 + Math.max(...item.blockedBy.map((dep) => getDepth(dep, seen)));
+        depthMemo.set(id, d);
+        return d;
+      };
+      const cols = new Map();
+      for (const t of items) {
+        const d = getDepth(t.id);
+        if (!cols.has(d)) cols.set(d, []);
+        cols.get(d).push(t);
+      }
+      const nodeW = 210;
+      const nodeH = 54;
+      const gapX = 56;
+      const gapY = 18;
+      const pos = new Map();
+      let maxRows = 1;
+      const sortedLayers = [...cols.keys()].sort((a, b) => a - b);
+      for (const layer of sortedLayers) {
+        const list = cols.get(layer);
+        maxRows = Math.max(maxRows, list.length);
+        list.forEach((t, idx) => {
+          pos.set(t.id, { x: 20 + layer * (nodeW + gapX), y: 20 + idx * (nodeH + gapY) });
+        });
+      }
+      const svgW = Math.max(480, 40 + sortedLayers.length * (nodeW + gapX));
+      const svgH = Math.max(180, 40 + maxRows * (nodeH + gapY));
+      const edges = [];
+      for (const t of items) {
+        const toPos = pos.get(t.id);
+        if (!toPos) continue;
+        for (const dep of t.blockedBy) {
+          const fromPos = pos.get(dep);
+          if (!fromPos) continue;
+          const x1 = fromPos.x + nodeW;
+          const y1 = fromPos.y + nodeH / 2;
+          const x2 = toPos.x;
+          const y2 = toPos.y + nodeH / 2;
+          edges.push('<path d="M' + x1 + ' ' + y1 + ' C' + (x1 + 28) + ' ' + y1 + ' ' + (x2 - 28) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="var(--border)" stroke-width="1.6" />');
+        }
+      }
+      const nodes = items.map((t) => {
+        const p = pos.get(t.id);
+        const cls = t.status === 'done' ? 'done' : t.status === 'in-progress' ? 'in-progress' : (t.blocked ? 'blocked' : '');
+        const label = t.title.length > 26 ? t.title.slice(0, 25) + '…' : t.title;
+        return '<g class="dag-node ' + cls + '" data-ticket-id="' + esc(t.id) + '" transform="translate(' + p.x + ',' + p.y + ')">'
+          + '<rect width="' + nodeW + '" height="' + nodeH + '" />'
+          + '<text x="12" y="21" font-weight="600">' + esc(t.key + ' · ' + t.status) + '</text>'
+          + '<text x="12" y="40" opacity="0.85">' + esc(label) + '</text>'
+          + '</g>';
+      }).join('');
+      workspaceEl.innerHTML = '<div class="dag-wrap"><svg class="dag-svg" width="' + svgW + '" height="' + svgH + '" viewBox="0 0 ' + svgW + ' ' + svgH + '">' + edges.join('') + nodes + '</svg></div>';
+    }
+  } else {
+    showToast('Merge blocked: ' + (await res.text()), true);
+  }
+}
+
+async function saveTicketEdits(id, patch) {
+  const res = await fetch('/api/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, ...patch }),
+  });
+  if (res.ok) {
+    editingTicketId = null;
+    render(await res.json());
+    showToast('Updated ' + id);
+  } else if (viewMode === 'graph') {
+    if (!items.length) {
+      workspaceEl.innerHTML = '<div class="empty-board"><strong>No issues to graph</strong>Create tickets or clear filters to inspect dependencies.</div>';
+    } else {
+      const byId = new Map(items.map((t) => [t.id, t]));
+      const depthMemo = new Map();
+      const getDepth = (id, seen = new Set()) => {
+        if (depthMemo.has(id)) return depthMemo.get(id);
+        if (seen.has(id)) return 0;
+        seen.add(id);
+        const item = byId.get(id);
+        if (!item || !item.blockedBy.length) return 0;
+        const d = 1 + Math.max(...item.blockedBy.map((dep) => getDepth(dep, seen)));
+        depthMemo.set(id, d);
+        return d;
+      };
+      const cols = new Map();
+      for (const t of items) {
+        const d = getDepth(t.id);
+        if (!cols.has(d)) cols.set(d, []);
+        cols.get(d).push(t);
+      }
+      const nodeW = 210;
+      const nodeH = 54;
+      const gapX = 56;
+      const gapY = 18;
+      const pos = new Map();
+      let maxRows = 1;
+      const sortedLayers = [...cols.keys()].sort((a, b) => a - b);
+      for (const layer of sortedLayers) {
+        const list = cols.get(layer);
+        maxRows = Math.max(maxRows, list.length);
+        list.forEach((t, idx) => {
+          pos.set(t.id, { x: 20 + layer * (nodeW + gapX), y: 20 + idx * (nodeH + gapY) });
+        });
+      }
+      const svgW = Math.max(480, 40 + sortedLayers.length * (nodeW + gapX));
+      const svgH = Math.max(180, 40 + maxRows * (nodeH + gapY));
+      const edges = [];
+      for (const t of items) {
+        const toPos = pos.get(t.id);
+        if (!toPos) continue;
+        for (const dep of t.blockedBy) {
+          const fromPos = pos.get(dep);
+          if (!fromPos) continue;
+          const x1 = fromPos.x + nodeW;
+          const y1 = fromPos.y + nodeH / 2;
+          const x2 = toPos.x;
+          const y2 = toPos.y + nodeH / 2;
+          edges.push('<path d="M' + x1 + ' ' + y1 + ' C' + (x1 + 28) + ' ' + y1 + ' ' + (x2 - 28) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="var(--border)" stroke-width="1.6" />');
+        }
+      }
+      const nodes = items.map((t) => {
+        const p = pos.get(t.id);
+        const cls = t.status === 'done' ? 'done' : t.status === 'in-progress' ? 'in-progress' : (t.blocked ? 'blocked' : '');
+        const label = t.title.length > 26 ? t.title.slice(0, 25) + '…' : t.title;
+        return '<g class="dag-node ' + cls + '" data-ticket-id="' + esc(t.id) + '" transform="translate(' + p.x + ',' + p.y + ')">'
+          + '<rect width="' + nodeW + '" height="' + nodeH + '" />'
+          + '<text x="12" y="21" font-weight="600">' + esc(t.key + ' · ' + t.status) + '</text>'
+          + '<text x="12" y="40" opacity="0.85">' + esc(label) + '</text>'
+          + '</g>';
+      }).join('');
+      workspaceEl.innerHTML = '<div class="dag-wrap"><svg class="dag-svg" width="' + svgW + '" height="' + svgH + '" viewBox="0 0 ' + svgW + ' ' + svgH + '">' + edges.join('') + nodes + '</svg></div>';
+    }
+  } else {
+    showToast('Update failed: ' + (await res.text()), true);
+  }
+}
+
+async function loadReview(id) {
+  const res = await fetch('/api/review?id=' + encodeURIComponent(id));
+  if (!res.ok) return null;
+  const data = await res.json();
+  reviewCache.set(id, data);
+  return data;
 }
 
 async function triggerManualHandoff(id) {
   const res = await fetch('/api/handoff', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, summary: 'Marked ready manually from dashboard' }),
+    body: JSON.stringify({ id, force: true, summary: 'Marked ready manually from dashboard' }),
   });
   if (res.ok) {
     render(await res.json());
     showToast('Marked ' + id + ' handoff ready');
+  } else if (viewMode === 'graph') {
+    if (!items.length) {
+      workspaceEl.innerHTML = '<div class="empty-board"><strong>No issues to graph</strong>Create tickets or clear filters to inspect dependencies.</div>';
+    } else {
+      const byId = new Map(items.map((t) => [t.id, t]));
+      const depthMemo = new Map();
+      const getDepth = (id, seen = new Set()) => {
+        if (depthMemo.has(id)) return depthMemo.get(id);
+        if (seen.has(id)) return 0;
+        seen.add(id);
+        const item = byId.get(id);
+        if (!item || !item.blockedBy.length) return 0;
+        const d = 1 + Math.max(...item.blockedBy.map((dep) => getDepth(dep, seen)));
+        depthMemo.set(id, d);
+        return d;
+      };
+      const cols = new Map();
+      for (const t of items) {
+        const d = getDepth(t.id);
+        if (!cols.has(d)) cols.set(d, []);
+        cols.get(d).push(t);
+      }
+      const nodeW = 210;
+      const nodeH = 54;
+      const gapX = 56;
+      const gapY = 18;
+      const pos = new Map();
+      let maxRows = 1;
+      const sortedLayers = [...cols.keys()].sort((a, b) => a - b);
+      for (const layer of sortedLayers) {
+        const list = cols.get(layer);
+        maxRows = Math.max(maxRows, list.length);
+        list.forEach((t, idx) => {
+          pos.set(t.id, { x: 20 + layer * (nodeW + gapX), y: 20 + idx * (nodeH + gapY) });
+        });
+      }
+      const svgW = Math.max(480, 40 + sortedLayers.length * (nodeW + gapX));
+      const svgH = Math.max(180, 40 + maxRows * (nodeH + gapY));
+      const edges = [];
+      for (const t of items) {
+        const toPos = pos.get(t.id);
+        if (!toPos) continue;
+        for (const dep of t.blockedBy) {
+          const fromPos = pos.get(dep);
+          if (!fromPos) continue;
+          const x1 = fromPos.x + nodeW;
+          const y1 = fromPos.y + nodeH / 2;
+          const x2 = toPos.x;
+          const y2 = toPos.y + nodeH / 2;
+          edges.push('<path d="M' + x1 + ' ' + y1 + ' C' + (x1 + 28) + ' ' + y1 + ' ' + (x2 - 28) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="var(--border)" stroke-width="1.6" />');
+        }
+      }
+      const nodes = items.map((t) => {
+        const p = pos.get(t.id);
+        const cls = t.status === 'done' ? 'done' : t.status === 'in-progress' ? 'in-progress' : (t.blocked ? 'blocked' : '');
+        const label = t.title.length > 26 ? t.title.slice(0, 25) + '…' : t.title;
+        return '<g class="dag-node ' + cls + '" data-ticket-id="' + esc(t.id) + '" transform="translate(' + p.x + ',' + p.y + ')">'
+          + '<rect width="' + nodeW + '" height="' + nodeH + '" />'
+          + '<text x="12" y="21" font-weight="600">' + esc(t.key + ' · ' + t.status) + '</text>'
+          + '<text x="12" y="40" opacity="0.85">' + esc(label) + '</text>'
+          + '</g>';
+      }).join('');
+      workspaceEl.innerHTML = '<div class="dag-wrap"><svg class="dag-svg" width="' + svgW + '" height="' + svgH + '" viewBox="0 0 ' + svgW + ' ' + svgH + '">' + edges.join('') + nodes + '</svg></div>';
+    }
   } else {
     showToast('Handoff failed: ' + (await res.text()), true);
   }
@@ -287,9 +610,39 @@ function renderDrawer() {
   const handoffBtn = ticket.conversationId && ticket.handoff !== 'ready' && ticket.handoff !== 'merged'
     ? '<button type="button" id="drawer-handoff-btn" class="promote-btn">Mark Handoff Ready</button>'
     : '';
-  const agentSection = (agentTags.length || spawnBtn || handoffBtn)
+  const mergeBtn = ticket.worktree && ticket.handoff !== 'merged'
+    ? '<button type="button" id="drawer-merge-btn" class="promote-btn">Merge &amp; Finalize</button>'
+    : '';
+  const editToggleBtn = '<button type="button" id="drawer-edit-btn" class="promote-btn">' + (editingTicketId === ticket.id ? 'Cancel Edit' : 'Edit') + '</button>';
+  const agentSection = (agentTags.length || spawnBtn || handoffBtn || mergeBtn)
     ? '<div><div class="drawer-section-label">Antigravity Worktree Agent</div><div class="tag-row">'
-      + spawnBtn + handoffBtn + agentTags.join('') + '</div></div>'
+      + spawnBtn + handoffBtn + mergeBtn + agentTags.join('') + '</div></div>'
+    : '';
+
+  const cachedReview = reviewCache.get(ticket.id);
+  const reviewSection = ticket.worktree && ticket.handoff !== 'merged'
+    ? '<div><div class="drawer-section-label">Diff &amp; Merge Readiness</div><div id="review-box" class="review-box">'
+      + (cachedReview
+        ? '<div class="tag-row">'
+          + '<span class="tag ' + (cachedReview.clean ? 'ready' : 'blocked') + '">' + (cachedReview.clean ? 'Clean' : 'Dirty (' + cachedReview.dirtyFiles.length + ')') + '</span>'
+          + '<span class="tag">' + cachedReview.aheadCount + ' commit(s) ahead</span>'
+          + '<span class="tag ' + (cachedReview.mergeable ? 'ready' : 'blocked') + '">' + (cachedReview.mergeable ? 'Mergeable' : 'Conflict') + '</span>'
+          + '</div>'
+          + (cachedReview.diffStat ? '<pre class="review-stat mono">' + esc(cachedReview.diffStat) + '</pre>' : '')
+          + (cachedReview.mergeError ? '<span class="tag blocked">' + esc(cachedReview.mergeError) + '</span>' : '')
+        : '<span class="updated-label">Checking worktree...</span>')
+      + '</div></div>'
+    : '';
+
+  const editFormSection = editingTicketId === ticket.id
+    ? '<form id="drawer-edit-form" class="edit-form">'
+      + '<input id="edit-title" class="edit-input" value="' + esc(ticket.title) + '" placeholder="Title" />'
+      + '<input id="edit-model" class="edit-input mono" value="' + esc(ticket.model || '') + '" placeholder="Model override (e.g. gemini-4-neon-high)" />'
+      + '<input id="edit-scope" class="edit-input" value="' + esc(ticket.scope.join(', ')) + '" placeholder="Scope (comma-separated paths)" />'
+      + '<input id="edit-blocked" class="edit-input" value="' + esc(ticket.blockedBy.join(', ')) + '" placeholder="Blocked by (comma-separated IDs)" />'
+      + '<textarea id="edit-criteria" class="edit-textarea" placeholder="Acceptance criteria (one per line)">' + esc(ticket.criteria.join('\n')) + '</textarea>'
+      + '<div class="tag-row"><button type="submit" class="promote-btn">Save Changes</button></div>'
+      + '</form>'
     : '';
 
   const commitSection = ticket.implementedIn
@@ -315,9 +668,12 @@ function renderDrawer() {
     : '';
 
   drawerBodyEl.innerHTML =
-    '<h2 id="drawer-title" class="drawer-title">' + esc(ticket.title) + '</h2>'
+    '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">'
+    + '<h2 id="drawer-title" class="drawer-title">' + esc(ticket.title) + '</h2>' + editToggleBtn + '</div>'
+    + editFormSection
     + '<div><div class="drawer-section-label">Status</div><div class="status-picker">' + statusBtns + '</div></div>'
     + agentSection
+    + reviewSection
     + commitSection
     + blockedSection
     + '<div><div class="drawer-section-label">Scope</div>' + scopeChips + '</div>'
@@ -334,6 +690,37 @@ function renderDrawer() {
   if (drawerHandoffBtn) {
     drawerHandoffBtn.addEventListener('click', () => {
       void triggerManualHandoff(ticket.id);
+    });
+  }
+  const drawerMergeBtn = document.getElementById('drawer-merge-btn');
+  if (drawerMergeBtn) {
+    drawerMergeBtn.addEventListener('click', () => {
+      void mergeTicketWorktree(ticket.id);
+    });
+  }
+  const drawerEditBtn = document.getElementById('drawer-edit-btn');
+  if (drawerEditBtn) {
+    drawerEditBtn.addEventListener('click', () => {
+      editingTicketId = editingTicketId === ticket.id ? null : ticket.id;
+      renderDrawer();
+    });
+  }
+  const drawerEditForm = document.getElementById('drawer-edit-form');
+  if (drawerEditForm) {
+    drawerEditForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void saveTicketEdits(ticket.id, {
+        title: document.getElementById('edit-title').value,
+        model: document.getElementById('edit-model').value,
+        scope: document.getElementById('edit-scope').value.split(',').map((s) => s.trim()).filter(Boolean),
+        blockedBy: document.getElementById('edit-blocked').value.split(',').map((s) => s.trim()).filter(Boolean),
+        criteria: document.getElementById('edit-criteria').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+      });
+    });
+  }
+  if (ticket.worktree && ticket.handoff !== 'merged' && !cachedReview) {
+    void loadReview(ticket.id).then((review) => {
+      if (review && selectedTicketId === ticket.id) renderDrawer();
     });
   }
   for (const btn of drawerBodyEl.querySelectorAll('[data-move-to]')) {
@@ -367,6 +754,7 @@ function render(snapshot) {
   viewBoardBtn.setAttribute('aria-pressed', String(viewMode === 'board'));
   viewListBtn.setAttribute('aria-pressed', String(viewMode === 'list'));
   viewBacklogBtn.setAttribute('aria-pressed', String(viewMode === 'backlog'));
+  viewGraphBtn.setAttribute('aria-pressed', String(viewMode === 'graph'));
   backlogBarEl.hidden = viewMode !== 'backlog';
   backlogCountEl.textContent = String(snapshot.counts.backlog);
 
@@ -467,6 +855,70 @@ function render(snapshot) {
         if (id) void moveTicket(id, 'todo');
       });
     }
+  } else if (viewMode === 'graph') {
+    if (!items.length) {
+      workspaceEl.innerHTML = '<div class="empty-board"><strong>No issues to graph</strong>Create tickets or clear filters to inspect dependencies.</div>';
+    } else {
+      const byId = new Map(items.map((t) => [t.id, t]));
+      const depthMemo = new Map();
+      const getDepth = (id, seen = new Set()) => {
+        if (depthMemo.has(id)) return depthMemo.get(id);
+        if (seen.has(id)) return 0;
+        seen.add(id);
+        const item = byId.get(id);
+        if (!item || !item.blockedBy.length) return 0;
+        const d = 1 + Math.max(...item.blockedBy.map((dep) => getDepth(dep, seen)));
+        depthMemo.set(id, d);
+        return d;
+      };
+      const cols = new Map();
+      for (const t of items) {
+        const d = getDepth(t.id);
+        if (!cols.has(d)) cols.set(d, []);
+        cols.get(d).push(t);
+      }
+      const nodeW = 210;
+      const nodeH = 54;
+      const gapX = 56;
+      const gapY = 18;
+      const pos = new Map();
+      let maxRows = 1;
+      const sortedLayers = [...cols.keys()].sort((a, b) => a - b);
+      for (const layer of sortedLayers) {
+        const list = cols.get(layer);
+        maxRows = Math.max(maxRows, list.length);
+        list.forEach((t, idx) => {
+          pos.set(t.id, { x: 20 + layer * (nodeW + gapX), y: 20 + idx * (nodeH + gapY) });
+        });
+      }
+      const svgW = Math.max(480, 40 + sortedLayers.length * (nodeW + gapX));
+      const svgH = Math.max(180, 40 + maxRows * (nodeH + gapY));
+      const edges = [];
+      for (const t of items) {
+        const toPos = pos.get(t.id);
+        if (!toPos) continue;
+        for (const dep of t.blockedBy) {
+          const fromPos = pos.get(dep);
+          if (!fromPos) continue;
+          const x1 = fromPos.x + nodeW;
+          const y1 = fromPos.y + nodeH / 2;
+          const x2 = toPos.x;
+          const y2 = toPos.y + nodeH / 2;
+          edges.push('<path d="M' + x1 + ' ' + y1 + ' C' + (x1 + 28) + ' ' + y1 + ' ' + (x2 - 28) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="var(--border)" stroke-width="1.6" />');
+        }
+      }
+      const nodes = items.map((t) => {
+        const p = pos.get(t.id);
+        const cls = t.status === 'done' ? 'done' : t.status === 'in-progress' ? 'in-progress' : (t.blocked ? 'blocked' : '');
+        const label = t.title.length > 26 ? t.title.slice(0, 25) + '…' : t.title;
+        return '<g class="dag-node ' + cls + '" data-ticket-id="' + esc(t.id) + '" transform="translate(' + p.x + ',' + p.y + ')">'
+          + '<rect width="' + nodeW + '" height="' + nodeH + '" />'
+          + '<text x="12" y="21" font-weight="600">' + esc(t.key + ' · ' + t.status) + '</text>'
+          + '<text x="12" y="40" opacity="0.85">' + esc(label) + '</text>'
+          + '</g>';
+      }).join('');
+      workspaceEl.innerHTML = '<div class="dag-wrap"><svg class="dag-svg" width="' + svgW + '" height="' + svgH + '" viewBox="0 0 ' + svgW + ' ' + svgH + '">' + edges.join('') + nodes + '</svg></div>';
+    }
   } else {
     workspaceEl.innerHTML = '<div class="list-wrap">' + (items.length ? allCols.map((col) => {
       const group = items.filter((t) => t.status === col.key);
@@ -517,10 +969,90 @@ backlogFormEl.addEventListener('submit', (e) => {
   if (title) void createBacklogItem(title);
 });
 
+function buildCommandItems(query) {
+  const q = query.trim().toLowerCase();
+  const actions = [
+    { label: 'Action: Toggle Auto-spawn', hint: 'Automation', run: () => void toggleAutoSpawn() },
+    { label: 'Action: Spawn Ready Wave', hint: 'Worktrees', run: () => void spawnWave() },
+    { label: 'Action: Prune Completed', hint: 'Cleanup', run: () => void pruneDoneTickets() },
+    { label: 'Action: Toggle Live Logs', hint: 'O', run: () => setLogsOpen(!logsOpen) },
+    { label: 'View: Board / List / Backlog / Graph', hint: 'B / L / G / D', run: () => viewGraphBtn.click() },
+  ];
+  const ticketItems = latest
+    ? latest.tickets.map((t) => ({
+        label: t.key + ': ' + t.title,
+        hint: t.status,
+        run: () => {
+          selectedTicketId = t.id;
+          render(latest);
+        },
+      }))
+    : [];
+  return [...actions, ...ticketItems]
+    .filter((item) => !q || item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q))
+    .slice(0, 14);
+}
+
+function renderCommandPalette() {
+  cmdResults = buildCommandItems(cmdInputEl.value);
+  if (cmdIndex >= cmdResults.length) cmdIndex = 0;
+  cmdListEl.innerHTML = cmdResults.length
+    ? cmdResults.map((item, idx) =>
+        '<button type="button" class="cmd-item' + (idx === cmdIndex ? ' active' : '') + '" data-cmd-idx="' + idx + '">'
+        + '<span>' + esc(item.label) + '</span>'
+        + '<span class="updated-label">' + esc(item.hint) + '</span>'
+        + '</button>',
+      ).join('')
+    : '<div class="empty">No matching commands or tickets</div>';
+  for (const btn of cmdListEl.querySelectorAll('[data-cmd-idx]')) {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-cmd-idx'));
+      cmdDialogEl.close();
+      cmdResults[idx]?.run();
+    });
+  }
+}
+
+function openCommandPalette() {
+  cmdInputEl.value = '';
+  cmdIndex = 0;
+  renderCommandPalette();
+  cmdDialogEl.showModal();
+  cmdInputEl.focus();
+}
+
 viewBoardBtn.addEventListener('click', () => { viewMode = 'board'; localStorage.setItem('ticketsViewMode', 'board'); if (latest) render(latest); });
 viewListBtn.addEventListener('click', () => { viewMode = 'list'; localStorage.setItem('ticketsViewMode', 'list'); if (latest) render(latest); });
 viewBacklogBtn.addEventListener('click', () => { viewMode = 'backlog'; localStorage.setItem('ticketsViewMode', 'backlog'); if (latest) render(latest); });
+viewGraphBtn.addEventListener('click', () => { viewMode = 'graph'; localStorage.setItem('ticketsViewMode', 'graph'); if (latest) render(latest); });
+spawnWaveBtn.addEventListener('click', () => { void spawnWave(); });
 autoSpawnBtn.addEventListener('click', () => { void toggleAutoSpawn(); });
+notifyBtn.addEventListener('click', async () => {
+  if (typeof Notification === 'undefined') {
+    showToast('Browser notifications not supported here', true);
+    return;
+  }
+  if (!alertsEnabled && Notification.permission !== 'granted') {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      showToast('Notification permission denied', true);
+      return;
+    }
+  }
+  alertsEnabled = !alertsEnabled;
+  localStorage.setItem('ticketsAlerts', String(alertsEnabled));
+  updateNotifyButton();
+});
+cmdBtn.addEventListener('click', openCommandPalette);
+cmdInputEl.addEventListener('input', () => { cmdIndex = 0; renderCommandPalette(); });
+cmdInputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); cmdIndex = (cmdIndex + 1) % Math.max(1, cmdResults.length); renderCommandPalette(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); cmdIndex = (cmdIndex - 1 + Math.max(1, cmdResults.length)) % Math.max(1, cmdResults.length); renderCommandPalette(); }
+  else if (e.key === 'Enter' && cmdResults[cmdIndex]) { e.preventDefault(); cmdDialogEl.close(); cmdResults[cmdIndex].run(); }
+});
+cmdDialogEl.addEventListener('click', (e) => {
+  if (e.target === cmdDialogEl) cmdDialogEl.close();
+});
 modelSelectEl.addEventListener('change', () => { void setAgentModel(modelSelectEl.value); });
 logsBtn.addEventListener('click', () => { setLogsOpen(!logsOpen); });
 logsCloseBtn.addEventListener('click', () => { setLogsOpen(false); });
@@ -537,10 +1069,16 @@ drawerBackdropEl.addEventListener('click', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (cmdDialogEl.open) cmdDialogEl.close();
+    else openCommandPalette();
+    return;
+  }
   const tag = document.activeElement ? document.activeElement.tagName : '';
   const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   if (e.key === 'Escape') {
-    if (selectedTicketId) { selectedTicketId = null; if (latest) render(latest); }
+    if (selectedTicketId) { selectedTicketId = null; editingTicketId = null; if (latest) render(latest); }
     else if (inInput && document.activeElement instanceof HTMLElement) { document.activeElement.blur(); }
     return;
   }
@@ -549,12 +1087,13 @@ window.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'b') { viewBoardBtn.click(); }
   else if (e.key.toLowerCase() === 'l') { viewListBtn.click(); }
   else if (e.key.toLowerCase() === 'g') { viewBacklogBtn.click(); }
+  else if (e.key.toLowerCase() === 'd') { viewGraphBtn.click(); }
   else if (e.key.toLowerCase() === 'o') { logsBtn.click(); }
 });
 
 function connect() {
   const source = new EventSource('/events');
-  source.onopen = () => { liveEl.classList.add('connected'); liveLabelEl.textContent = 'Live'; };
+  source.onopen = () => { liveEl.classList.add('connected'); liveLabelEl.textContent = 'Live'; void refreshMetrics(); };
   source.addEventListener('logs', (event) => {
     const entries = JSON.parse(event.data);
     logLines.length = 0;
@@ -562,7 +1101,12 @@ function connect() {
     for (const entry of entries) appendLogEntry(entry, true);
   });
   source.addEventListener('log', (event) => {
-    appendLogEntry(JSON.parse(event.data), true);
+    const entry = JSON.parse(event.data);
+    appendLogEntry(entry, true);
+    maybeNotify(entry);
+    if (entry.event === 'agent.handoff' || entry.event === 'ticket.merge' || entry.event === 'ticket.finalize') {
+      void refreshMetrics();
+    }
   });
   source.onmessage = (event) => render(JSON.parse(event.data));
   source.onerror = () => { liveEl.classList.remove('connected'); liveLabelEl.textContent = 'Reconnecting'; };

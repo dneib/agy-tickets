@@ -42,10 +42,14 @@ export async function createConversation(
   return { ok: true, conversationId };
 }
 
-export async function getConversationRunState(
+export function isQuotaError(message: string): boolean {
+  return /429|quota|rate.?limit|exhausted|resource_exhausted/i.test(message);
+}
+
+export async function getConversationInfo(
   agConfig: AntigravityConfig,
   conversationId: string,
-): Promise<AgentRunState> {
+): Promise<{ state: AgentRunState; updateTime: string }> {
   try {
     const res = await fetch(
       `http://${agConfig.lsAddress}/product.v1.ConversationService/GetConversation`,
@@ -56,16 +60,25 @@ export async function getConversationRunState(
         signal: AbortSignal.timeout(1500),
       },
     );
-    if (!res.ok) return 'unknown';
-    const data = (await res.json()) as { state?: { runState?: string } };
-    const state = data.state?.runState;
-    if (state === 'RUN_STATE_RUNNING') return 'running';
-    if (state === 'RUN_STATE_IDLE') return 'idle';
-    if (state === 'RUN_STATE_CANCELLING') return 'cancelling';
-    return 'unknown';
+    if (!res.ok) return { state: 'unknown', updateTime: '' };
+    const data = (await res.json()) as { state?: { runState?: string; updateTime?: string } };
+    const rawState = data.state?.runState;
+    const updateTime = data.state?.updateTime ?? '';
+    let state: AgentRunState = 'unknown';
+    if (rawState === 'RUN_STATE_RUNNING') state = 'running';
+    else if (rawState === 'RUN_STATE_IDLE') state = 'idle';
+    else if (rawState === 'RUN_STATE_CANCELLING') state = 'cancelling';
+    return { state, updateTime };
   } catch {
-    return 'unknown';
+    return { state: 'unknown', updateTime: '' };
   }
+}
+
+export async function getConversationRunState(
+  agConfig: AntigravityConfig,
+  conversationId: string,
+): Promise<AgentRunState> {
+  return (await getConversationInfo(agConfig, conversationId)).state;
 }
 
 export async function archiveConversation(

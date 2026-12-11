@@ -1,10 +1,20 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { archiveConversation, createConversation, getConversationRunState } from './antigravity.ts';
+import {
+  archiveConversation,
+  createConversation,
+  getConversationInfo,
+  isQuotaError,
+} from './antigravity.ts';
 import { loadProjectConfig, resolveAntigravityConfig } from './config.ts';
 import { createLogger, type Logger } from './logger.ts';
-import { upsertTicketField } from './markdown.ts';
+import {
+  scopesOverlap,
+  updateTicketEditableFields,
+  upsertTicketField,
+} from './markdown.ts';
+import { appendMetric, summarizeMetrics } from './metrics.ts';
 import { buildTicketPrompt } from './prompt.ts';
 import { readSpecDocument, TicketStore } from './store.ts';
 import {
@@ -20,7 +30,11 @@ import {
   type TicketStatus,
 } from './types.ts';
 import { watchTicketFolders } from './watcher.ts';
-import { ensureTicketWorktree } from './worktree.ts';
+import {
+  ensureTicketWorktree,
+  inspectTicketWorktree,
+  mergeAndCleanupWorktree,
+} from './worktree.ts';
 
 const DEFAULT_PORT = 4310;
 const AGENT_STATE_TTL_MS = 3000;
@@ -73,9 +87,10 @@ export async function spawnTicketAgent(options: {
   ticketId: string;
   dashboardUrl?: string;
   antigravity?: AntigravityConfig | null;
+  modelOverride?: string;
   logger?: Logger;
 }): Promise<SpawnResult> {
-  const { config, store, ticketId, dashboardUrl, logger } = options;
+  const { config, store, ticketId, dashboardUrl, modelOverride, logger } = options;
   const ticket = store.scan().tickets.find((item) => item.id === ticketId);
   if (!ticket) {
     return { ok: false, ticketId, error: 'Ticket not found' };
@@ -87,6 +102,7 @@ export async function spawnTicketAgent(options: {
       branch: ticket.branch,
       worktree: ticket.worktree,
       conversationId: ticket.conversationId,
+      model: ticket.model || undefined,
       reused: true,
     };
   }
@@ -113,38 +129,73 @@ export async function spawnTicketAgent(options: {
     path: wt.path,
   });
 
-  const created = await createConversation(agConfig, {
+  const primaryModel = modelOverride || ticket.model || agConfig.model || config.model;
+  const candidates = [...new Set([primaryModel, ...config.fallbackModels].filter(Boolean))];
+  const promptText = buildTicketPrompt(config, ticket, wt.path, wt.branch, dashboardUrl);
+  let usedModel = primaryModel;
+  let created = await createConversation(agConfig, {
     title: `[${ticket.key}] ${ticket.title}`,
     tags: ['ticket', ticket.id],
-    model: agConfig.model ?? config.model,
-    promptText: buildTicketPrompt(config, ticket, wt.path, wt.branch, dashboardUrl),
+    model: usedModel,
+    promptText,
   });
+
+  if (!created.ok && isQuotaError(created.error)) {
+    for (const fallback of candidates.slice(1)) {
+      logger?.log('agent.spawn.fallback', {
+        ticket: ticket.id,
+        from: usedModel,
+        to: fallback,
+      });
+      usedModel = fallback;
+      created = await createConversation(agConfig, {
+        title: `[${ticket.key}] ${ticket.title}`,
+        tags: ['ticket', ticket.id],
+        model: usedModel,
+        promptText,
+      });
+      if (created.ok || !isQuotaError(created.error)) break;
+    }
+  }
+
   if (!created.ok) {
     logger?.log('agent.spawn.error', { ticket: ticket.id, error: created.error });
+    const fallbackSuggested = candidates.find((m) => m !== usedModel);
     return {
       ok: false,
       ticketId: ticket.id,
       branch: wt.branch,
       worktree: wt.path,
+      model: usedModel,
+      ...(fallbackSuggested ? { fallbackSuggested } : {}),
       error: created.error,
     };
   }
 
+  const spawnedAt = new Date().toISOString();
   const ticketFile = join(config.ticketsRoot, 'in-progress', `${ticket.id}.md`);
   if (existsSync(ticketFile)) {
     upsertTicketField(ticketFile, 'Branch', wt.branch);
     upsertTicketField(ticketFile, 'Worktree', wt.path);
     upsertTicketField(ticketFile, 'Conversation', created.conversationId);
+    upsertTicketField(ticketFile, 'Model', usedModel);
+    upsertTicketField(ticketFile, 'Spawned at', spawnedAt);
     const spawnerId = process.env['ANTIGRAVITY_CONVERSATION_ID'] ?? '';
     if (spawnerId) {
       upsertTicketField(ticketFile, 'Spawner', spawnerId);
     }
   }
+  appendMetric(config.ticketsRoot, {
+    ts: spawnedAt,
+    event: 'spawn',
+    ticketId: ticket.id,
+    model: usedModel,
+  });
   logger?.log('agent.spawn', {
     ticket: ticket.id,
     conversation: created.conversationId,
     branch: wt.branch,
-    model: agConfig.model ?? config.model,
+    model: usedModel,
   });
 
   return {
@@ -153,6 +204,7 @@ export async function spawnTicketAgent(options: {
     branch: wt.branch,
     worktree: wt.path,
     conversationId: created.conversationId,
+    model: usedModel,
     reused: false,
   };
 }
@@ -200,7 +252,10 @@ export async function startDashboardServer(options: {
   let selectedModel = options.model ?? config.model;
   let actualUrl = `http://127.0.0.1:${options.port ?? DEFAULT_PORT}`;
   const inFlightSpawns = new Set<string>();
-  const agentStateCache = new Map<string, { state: AgentRunState; checkedAt: number }>();
+  const agentStateCache = new Map<
+    string,
+    { state: AgentRunState; updateTime: string; checkedAt: number }
+  >();
 
   const baseLogger = options.logger ?? createLogger();
   const tapLogger = createLogger({
@@ -248,7 +303,18 @@ export async function startDashboardServer(options: {
       autoSpawn,
       antigravityReady: Boolean(ag),
       model: ag?.model ?? selectedModel,
+      maxConcurrency: config.maxConcurrency,
+      fallbackModels: config.fallbackModels,
+      staleMinutes: config.staleMinutes,
     });
+    const inProgress = snapshot.tickets.filter((t) => t.status === 'in-progress');
+    for (const ticket of snapshot.tickets) {
+      if (ticket.scope.length === 0) continue;
+      const conflicts = inProgress
+        .filter((other) => other.id !== ticket.id && scopesOverlap(ticket.scope, other.scope))
+        .map((other) => other.key);
+      if (conflicts.length > 0) ticket.conflictsWith = conflicts;
+    }
     if (enrichAgentState && ag) {
       const now = Date.now();
       const active = snapshot.tickets.filter(shouldTrackAgent);
@@ -258,12 +324,18 @@ export async function startDashboardServer(options: {
           if (cached && now - cached.checkedAt < AGENT_STATE_TTL_MS) {
             if (!lastRunStates.has(ticket.id)) lastRunStates.set(ticket.id, cached.state);
             ticket.agentState = cached.state;
+            if (cached.updateTime) ticket.agentUpdatedAt = cached.updateTime;
             return;
           }
-          const state = await getConversationRunState(ag, ticket.conversationId);
-          agentStateCache.set(ticket.conversationId, { state, checkedAt: Date.now() });
-          lastRunStates.set(ticket.id, state);
-          ticket.agentState = state;
+          const info = await getConversationInfo(ag, ticket.conversationId);
+          agentStateCache.set(ticket.conversationId, {
+            state: info.state,
+            updateTime: info.updateTime,
+            checkedAt: Date.now(),
+          });
+          lastRunStates.set(ticket.id, info.state);
+          ticket.agentState = info.state;
+          if (info.updateTime) ticket.agentUpdatedAt = info.updateTime;
         }),
       );
     }
@@ -331,15 +403,16 @@ export async function startDashboardServer(options: {
           if (!ag) return;
           const active = store.scan().tickets.filter(shouldTrackAgent);
           for (const ticket of active) {
-            void getConversationRunState(ag, ticket.conversationId).then((nextState) => {
+            void getConversationInfo(ag, ticket.conversationId).then((info) => {
               const prevState = lastRunStates.get(ticket.id);
-              lastRunStates.set(ticket.id, nextState);
+              lastRunStates.set(ticket.id, info.state);
               agentStateCache.set(ticket.conversationId, {
-                state: nextState,
+                state: info.state,
+                updateTime: info.updateTime,
                 checkedAt: Date.now(),
               });
-              if (prevState !== undefined && prevState !== nextState) {
-                logger.log('agent.state', { ticket: ticket.id, from: prevState, to: nextState });
+              if (prevState !== undefined && prevState !== info.state) {
+                logger.log('agent.state', { ticket: ticket.id, from: prevState, to: info.state });
                 void broadcast();
               }
             });
@@ -416,7 +489,9 @@ export async function startDashboardServer(options: {
             preTicket.handoff !== 'ready' &&
             preTicket.handoff !== 'merged'
           ) {
-            const state = ag ? await getConversationRunState(ag, preTicket.conversationId) : 'unknown';
+            const state = ag
+              ? (await getConversationInfo(ag, preTicket.conversationId)).state
+              : 'unknown';
             if (state === 'running') {
               warning = `Agent ${preTicket.conversationId.slice(0, 12)} is still running — wait for /api/handoff before merging`;
               logger.log('ticket.move.warning', { ticket: id, reason: 'agent-still-running' });
@@ -475,6 +550,10 @@ export async function startDashboardServer(options: {
       void readJsonBody(req)
         .then(async (body) => {
           const id = typeof body['id'] === 'string' ? body['id'] : '';
+          const modelOverride =
+            typeof body['model'] === 'string' && body['model'].trim()
+              ? body['model'].trim()
+              : undefined;
           if (!id || !SAFE_ID_RE.test(id)) {
             res.writeHead(400).end('Invalid ticket id');
             return;
@@ -492,6 +571,7 @@ export async function startDashboardServer(options: {
               ticketId: id,
               dashboardUrl: actualUrl,
               antigravity: currentAgConfig(),
+              modelOverride,
               logger,
             });
           } finally {
@@ -508,6 +588,165 @@ export async function startDashboardServer(options: {
       return;
     }
 
+    if (pathname === '/api/spawn-wave' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const maxConcurrency =
+            typeof body['maxConcurrency'] === 'number' && body['maxConcurrency'] > 0
+              ? body['maxConcurrency']
+              : config.maxConcurrency;
+          const snapBefore = store.scan();
+          const active = snapBefore.tickets.filter((t) => t.status === 'in-progress');
+          const slots = Math.max(0, maxConcurrency - active.length);
+          const ready = snapBefore.tickets.filter((t) => t.status === 'todo' && !t.blocked);
+          const chosenScopes = active.map((t) => t.scope);
+          const spawned: SpawnResult[] = [];
+          const ag = currentAgConfig();
+
+          for (const candidate of ready) {
+            if (spawned.length >= slots) break;
+            if (chosenScopes.some((scope) => scopesOverlap(candidate.scope, scope))) continue;
+            if (inFlightSpawns.has(candidate.id)) continue;
+            inFlightSpawns.add(candidate.id);
+            try {
+              const result = await spawnTicketAgent({
+                config,
+                store,
+                ticketId: candidate.id,
+                dashboardUrl: actualUrl,
+                antigravity: ag,
+                logger,
+              });
+              spawned.push(result);
+              if (result.ok) chosenScopes.push(candidate.scope);
+            } finally {
+              inFlightSpawns.delete(candidate.id);
+            }
+          }
+          const snapshot = await buildSnapshot(true);
+          void broadcast();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ...snapshot, spawned }));
+        })
+        .catch(() => res.writeHead(400).end('Invalid JSON payload'));
+      return;
+    }
+
+    if (pathname === '/api/review' && req.method === 'GET') {
+      const id = url.searchParams.get('id') ?? '';
+      if (!id || !SAFE_ID_RE.test(id)) {
+        res.writeHead(400).end('Invalid ticket id');
+        return;
+      }
+      const review = inspectTicketWorktree(config, id);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(review));
+      return;
+    }
+
+    if (pathname === '/api/merge' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const id = typeof body['id'] === 'string' ? body['id'] : '';
+          const shouldArchive = body['archive'] !== false;
+          const ticket = store.scan().tickets.find((t) => t.id === id);
+          if (!ticket) {
+            res.writeHead(404).end('Ticket not found');
+            return;
+          }
+          const merged = mergeAndCleanupWorktree(config, id);
+          if (!merged.ok) {
+            res.writeHead(409).end(merged.error);
+            return;
+          }
+          const ag = currentAgConfig();
+          if (shouldArchive && ticket.conversationId && ag) {
+            await archiveConversation(ag, ticket.conversationId);
+          }
+          const ticketPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+          if (existsSync(ticketPath)) {
+            upsertTicketField(ticketPath, 'Implemented in', merged.commit);
+            upsertTicketField(ticketPath, 'Handoff', 'merged');
+          }
+          knownInProgress.delete(ticket.id);
+          if (ticket.status !== 'done') {
+            store.move(ticket.id, 'done', false);
+          }
+          const pruned = store.pruneCompleted();
+          const durationMs = ticket.spawnedAt
+            ? Math.max(0, Date.now() - Date.parse(ticket.spawnedAt))
+            : undefined;
+          appendMetric(config.ticketsRoot, {
+            ts: new Date().toISOString(),
+            event: 'merge',
+            ticketId: ticket.id,
+            model: ticket.model || undefined,
+            commit: merged.commit,
+            ...(durationMs !== undefined && !Number.isNaN(durationMs) ? { durationMs } : {}),
+          });
+          logger.log('ticket.merge', {
+            ticket: id,
+            commit: merged.commit,
+            pruned: pruned.length,
+          });
+          const snapshot = await buildSnapshot(false);
+          void broadcast();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ...snapshot, merged, pruned }));
+        })
+        .catch(() => res.writeHead(400).end('Invalid JSON payload'));
+      return;
+    }
+
+    if (pathname === '/api/update' && req.method === 'POST') {
+      void readJsonBody(req)
+        .then(async (body) => {
+          const id = typeof body['id'] === 'string' ? body['id'] : '';
+          const ticket = store.scan().tickets.find((t) => t.id === id);
+          if (!ticket) {
+            res.writeHead(404).end('Ticket not found');
+            return;
+          }
+          const ticketPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+          if (!existsSync(ticketPath)) {
+            res.writeHead(404).end('Ticket file not found');
+            return;
+          }
+          updateTicketEditableFields(ticketPath, {
+            ...(typeof body['title'] === 'string' ? { title: body['title'] } : {}),
+            ...(Array.isArray(body['scope'])
+              ? { scope: body['scope'].map((s) => String(s).trim()).filter(Boolean) }
+              : {}),
+            ...(Array.isArray(body['blockedBy'])
+              ? { blockedBy: body['blockedBy'].map((s) => String(s).trim()).filter(Boolean) }
+              : {}),
+            ...(typeof body['model'] === 'string' ? { model: body['model'] } : {}),
+            ...(Array.isArray(body['criteria'])
+              ? { criteria: body['criteria'].map((s) => String(s).trim()).filter(Boolean) }
+              : {}),
+          });
+          logger.log('ticket.update', { ticket: id });
+          const snapshot = await buildSnapshot(false);
+          void broadcast();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify(snapshot));
+        })
+        .catch(() => res.writeHead(400).end('Invalid JSON payload'));
+      return;
+    }
+
+    if (pathname === '/api/metrics' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(summarizeMetrics(config.ticketsRoot), null, 2));
+      return;
+    }
+
     if (pathname === '/api/handoff' && req.method === 'POST') {
       void readJsonBody(req)
         .then(async (body) => {
@@ -515,10 +754,21 @@ export async function startDashboardServer(options: {
           const commit = typeof body['commit'] === 'string' ? body['commit'].trim() : '';
           const summary = typeof body['summary'] === 'string' ? body['summary'].trim() : '';
           const status = body['status'] === 'blocked' ? 'blocked' : 'ready';
+          const force = body['force'] === true;
           const ticket = store.scan().tickets.find((t) => t.id === id);
           if (!ticket) {
             res.writeHead(404).end('Ticket not found');
             return;
+          }
+          if (status === 'ready' && ticket.worktree && !force) {
+            const review = inspectTicketWorktree(config, ticket.id);
+            if (review.exists && (!review.clean || review.aheadCount === 0)) {
+              const reason = !review.clean
+                ? `Worktree has ${review.dirtyFiles.length} uncommitted change(s) — commit first or pass force`
+                : `Branch ${review.branch} has no commits ahead of ${review.baseBranch} — commit first or pass force`;
+              res.writeHead(409).end(reason);
+              return;
+            }
           }
           const currentPath = join(config.ticketsRoot, ticket.status, `${ticket.id}.md`);
           if (existsSync(currentPath)) {
@@ -526,8 +776,20 @@ export async function startDashboardServer(options: {
             upsertTicketField(currentPath, 'Handoff', status);
           }
           if (status === 'ready' && ticket.status !== 'done') {
+            knownInProgress.delete(ticket.id);
             store.move(ticket.id, 'done', true);
           }
+          const durationMs = ticket.spawnedAt
+            ? Math.max(0, Date.now() - Date.parse(ticket.spawnedAt))
+            : undefined;
+          appendMetric(config.ticketsRoot, {
+            ts: new Date().toISOString(),
+            event: status === 'blocked' ? 'blocked' : 'handoff',
+            ticketId: ticket.id,
+            model: ticket.model || undefined,
+            commit: commit || ticket.implementedIn || undefined,
+            ...(durationMs !== undefined && !Number.isNaN(durationMs) ? { durationMs } : {}),
+          });
           const handoff: HandoffEvent = {
             ticketId: ticket.id,
             branch: ticket.branch,
@@ -610,6 +872,16 @@ export async function startDashboardServer(options: {
             store.move(ticket.id, 'done', false);
           }
           const pruned = store.pruneCompleted();
+          const durationMs = ticket.spawnedAt
+            ? Math.max(0, Date.now() - Date.parse(ticket.spawnedAt))
+            : undefined;
+          appendMetric(config.ticketsRoot, {
+            ts: new Date().toISOString(),
+            event: 'finalize',
+            ticketId: ticket.id,
+            model: ticket.model || undefined,
+            ...(durationMs !== undefined && !Number.isNaN(durationMs) ? { durationMs } : {}),
+          });
           logger.log('ticket.finalize', { ticket: id, pruned: pruned.length });
           const snapshot = await buildSnapshot(false);
           void broadcast();

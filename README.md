@@ -37,10 +37,12 @@ Place at the host repository root to customize paths or worker prompt commands:
 ## CLI Usage
 
 ```text
-agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status]
+agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor]
+            [--metrics] [--mcp] [--open]
             [--wait | --wait-handoff [--timeout <s>]]
-            [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked]]
-            [--finalize <id> [--no-archive]]
+            [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
+            [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]
+            [--spawn-wave [--max-concurrency <n>]]
             [--wait-claim [--ignore a,b] [--timeout <s>]]
             [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]

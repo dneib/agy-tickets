@@ -9,6 +9,9 @@ interface RawHostConfig {
   worktreesDir?: string;
   branchPrefix?: string;
   model?: string;
+  maxConcurrency?: number;
+  fallbackModels?: string[];
+  staleMinutes?: number;
   worktreeSetupCommand?: string;
   verifyCommand?: string;
 }
@@ -80,6 +83,13 @@ export function loadProjectConfig(
     worktreesDir,
     branchPrefix: raw.branchPrefix ?? 'ticket/',
     model: options.model ?? raw.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? 'gemini-4-hydrogen-medium',
+    maxConcurrency:
+      typeof raw.maxConcurrency === 'number' && raw.maxConcurrency > 0 ? raw.maxConcurrency : 2,
+    fallbackModels: Array.isArray(raw.fallbackModels) && raw.fallbackModels.length > 0
+      ? raw.fallbackModels.map((m) => String(m).trim()).filter(Boolean)
+      : ['gemini-4-hydrogen-medium', 'flash'],
+    staleMinutes:
+      typeof raw.staleMinutes === 'number' && raw.staleMinutes > 0 ? raw.staleMinutes : 10,
     worktreeSetupCommand: raw.worktreeSetupCommand ?? '',
     verifyCommand: raw.verifyCommand ?? '',
   };
