@@ -13,6 +13,5 @@
 - When woken up:
   - **`CLAIM <id>: <title>`** (`Auto-spawn: Off`): implement the ticket directly in the current session, then re-arm `--wait`.
   - **`HANDOFF <id> branch=... worktree=... commit=... reason=handoff|blocked`**:
-    - Review the commit in the worktree, merge into main/master if ready, remove the worktree and branch, then finalize:
-      `node tools/agy-tickets/src/cli.ts --finalize <id>`
-    - Re-arm `--wait` to wait for the next ticket.
+    - Review the commit in the worktree (`--review <id>`), merge & clean up in one step (`--merge <id>`), or finalize manually (`--finalize <id>`), then re-arm `--wait`.
+- Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket` over stdio JSON-RPC.

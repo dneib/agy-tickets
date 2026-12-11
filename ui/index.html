@@ -49,13 +49,17 @@
           <option value="pro">Pro (alias)</option>
         </optgroup>
       </select>
+      <button id="spawn-wave-btn" type="button" class="prune-btn">Spawn wave</button>
       <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">Auto-spawn: Off</button>
+      <button id="notify-btn" type="button" class="prune-btn" aria-pressed="false">Alerts: Off</button>
       <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">Logs <span id="logs-count" class="col-count">0</span> <kbd>O</kbd></button>
+      <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">⌘K</button>
       <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
       <div class="segmented" role="group" aria-label="View mode">
         <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board <kbd>B</kbd></button>
         <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List <kbd>L</kbd></button>
         <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">Backlog <span id="backlog-count" class="col-count">0</span> <kbd>G</kbd></button>
+        <button id="view-graph" type="button" class="seg-btn" aria-pressed="false">Graph <kbd>D</kbd></button>
       </div>
     </div>
   </header>
@@ -94,7 +98,10 @@
 
   <section id="log-panel" class="log-panel" hidden aria-label="Live event logs">
     <div class="log-head">
-      <span class="col-title">Live Event Logs</span>
+      <div class="tag-row">
+        <span class="col-title">Live Event Logs</span>
+        <span id="metrics-summary" class="updated-label"></span>
+      </div>
       <div class="tag-row">
         <button id="logs-clear" type="button" class="drawer-close">Clear</button>
         <button id="logs-close" type="button" class="drawer-close">Close <kbd>O</kbd></button>
@@ -112,6 +119,13 @@
       <div id="drawer-body" class="drawer-body"></div>
     </aside>
   </div>
+
+  <dialog id="cmd-dialog" class="cmd-dialog" aria-label="Command palette">
+    <div class="cmd-box">
+      <input id="cmd-input" class="cmd-input" type="search" placeholder="Jump to ticket or run action..." autocomplete="off" />
+      <div id="cmd-list" class="cmd-list"></div>
+    </div>
+  </dialog>
 
   <script type="module" src="/app.js"></script>
 </body>

@@ -103,11 +103,13 @@ export function parseTicketMarkdown(
     spec,
     blockedBy,
     scope: parseScopeList(parseField(lines, 'Scope')),
+    model: parseField(lines, 'Model'),
     implementedIn: parseField(lines, 'Implemented in'),
     branch: parseField(lines, 'Branch'),
     worktree: parseField(lines, 'Worktree'),
     conversationId: parseField(lines, 'Conversation'),
     spawnerId: parseField(lines, 'Spawner'),
+    spawnedAt: parseField(lines, 'Spawned at'),
     handoff: parseField(lines, 'Handoff'),
     criteria: parseAcceptanceCriteria(lines),
     updatedAt,
@@ -159,4 +161,91 @@ export function upsertTicketField(filePath: string, label: string, value: string
     lines.splice(insertAt + 1, 0, formatted);
   }
   writeFileSync(filePath, lines.join('\n'), 'utf8');
+}
+
+function normalizeScopePattern(pattern: string): string {
+  const starIdx = pattern.indexOf('*');
+  const sliced = starIdx === -1 ? pattern : pattern.slice(0, starIdx);
+  return sliced.replace(/^\.\//, '').replace(/\/+$/, '');
+}
+
+/** Returns true if two ticket scope lists touch overlapping files or directories. */
+export function scopesOverlap(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length === 0 || b.length === 0) return false;
+  for (const rawA of a) {
+    const normA = normalizeScopePattern(rawA);
+    if (!normA) continue;
+    for (const rawB of b) {
+      const normB = normalizeScopePattern(rawB);
+      if (!normB) continue;
+      if (
+        normA === normB ||
+        normA.startsWith(`${normB}/`) ||
+        normB.startsWith(`${normA}/`)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Updates editable metadata and acceptance criteria in a ticket markdown file. */
+export function updateTicketEditableFields(
+  filePath: string,
+  patch: {
+    title?: string;
+    scope?: string[];
+    blockedBy?: string[];
+    model?: string;
+    criteria?: string[];
+  },
+): void {
+  if (patch.title !== undefined) {
+    const cleanTitle = patch.title.trim().replace(/\r?\n/g, ' ');
+    if (cleanTitle) {
+      const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
+      const headingIdx = lines.findIndex((line) => line.startsWith('# '));
+      if (headingIdx !== -1) {
+        const existing = lines[headingIdx].slice(2).trim();
+        const match = existing.match(/^(.*?\s*[—-]\s*T\d+:\s*).+$/i);
+        const backlogMatch = existing.match(/^(Backlog\s*[—-]\s*).+$/i);
+        if (match) lines[headingIdx] = `# ${match[1]}${cleanTitle}`;
+        else if (backlogMatch) lines[headingIdx] = `# ${backlogMatch[1]}${cleanTitle}`;
+        else lines[headingIdx] = `# ${cleanTitle}`;
+        writeFileSync(filePath, lines.join('\n'), 'utf8');
+      }
+    }
+  }
+  if (patch.scope !== undefined) {
+    upsertTicketField(filePath, 'Scope', patch.scope.join(', '));
+  }
+  if (patch.blockedBy !== undefined) {
+    upsertTicketField(
+      filePath,
+      'Blocked by',
+      patch.blockedBy.length > 0 ? patch.blockedBy.join(', ') : 'none',
+    );
+  }
+  if (patch.model !== undefined) {
+    upsertTicketField(filePath, 'Model', patch.model.trim());
+  }
+  if (patch.criteria !== undefined) {
+    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
+    const start = lines.findIndex((item) => /^##\s+Acceptance Criteria\b/i.test(item.trim()));
+    const bullets = patch.criteria.map((c) => `- ${c.trim()}`).filter((c) => c.length > 2);
+    if (start !== -1) {
+      let end = lines.length;
+      for (let i = start + 1; i < lines.length; i++) {
+        if (lines[i].trim().startsWith('## ')) {
+          end = i;
+          break;
+        }
+      }
+      lines.splice(start + 1, end - start - 1, ...(bullets.length ? bullets : ['-']), '');
+    } else {
+      lines.push('', '## Acceptance Criteria', ...(bullets.length ? bullets : ['-']), '');
+    }
+    writeFileSync(filePath, lines.join('\n'), 'utf8');
+  }
 }

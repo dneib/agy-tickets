@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { loadProjectConfig } from '../src/config.ts';
+import { scopesOverlap, updateTicketEditableFields } from '../src/markdown.ts';
+import { handleMcpRequest } from '../src/mcp.ts';
+import { startDashboardServer } from '../src/server.ts';
+import { TicketStore } from '../src/store.ts';
+import type { DashboardSnapshot, MetricsSummary, WorktreeReview } from '../src/types.ts';
+import { ensureTicketWorktree, inspectTicketWorktree } from '../src/worktree.ts';
+
+const execFileAsync = promisify(execFile);
+
+test('scopesOverlap and updateTicketEditableFields handle paths, globs, and markdown', () => {
+  assert.equal(scopesOverlap(['src/app/board.ts'], ['./src/app/board.ts']), true);
+  assert.equal(scopesOverlap(['src/app/*'], ['src/app/menu.ts']), true);
+  assert.equal(scopesOverlap(['src/app'], ['src/app/sub/file.ts']), true);
+  assert.equal(scopesOverlap(['src/app/a.ts'], ['src/app/b.ts']), false);
+
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-md-'));
+  try {
+    const file = join(tmp, 'feat-T01-edit.md');
+    writeFileSync(
+      file,
+      [
+        '# Epic — T01: Old title',
+        '',
+        '- **Spec:** none',
+        '- **Blocked by:** none',
+        '- **Scope:** `src/a.ts`',
+        '',
+        '## Acceptance Criteria',
+        '- Old item',
+        '',
+      ].join('\n'),
+    );
+    updateTicketEditableFields(file, {
+      title: 'New title',
+      model: 'gemini-4-neon-high',
+      scope: ['src/a.ts', 'src/b.ts'],
+      blockedBy: ['feat-T00-init'],
+      criteria: ['First check', 'Second check'],
+    });
+    const store = new TicketStore(tmp);
+    // Move into folder to parse
+    mkdirSync(join(tmp, 'todo'), { recursive: true });
+    writeFileSync(join(tmp, 'todo', 'feat-T01-edit.md'), readFileSync(file, 'utf8'));
+    const parsed = store.scan().tickets.find((t) => t.id === 'feat-T01-edit');
+    assert.equal(parsed?.title, 'New title');
+    assert.equal(parsed?.model, 'gemini-4-neon-high');
+    assert.deepEqual(parsed?.scope, ['src/a.ts', 'src/b.ts']);
+    assert.deepEqual(parsed?.blockedBy, ['feat-T00-init']);
+    assert.deepEqual(parsed?.criteria, ['First check', 'Second check']);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, metrics, MCP, and CLI', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-feat-'));
+  let quotaFailuresLeft = 1;
+  const spawnedModels: string[] = [];
+  const mockAg = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      if ((req.url ?? '').endsWith('/CreateConversation')) {
+        const model = String(body['model'] ?? '');
+        spawnedModels.push(model);
+        if (quotaFailuresLeft > 0) {
+          quotaFailuresLeft--;
+          res.writeHead(429, { 'Content-Type': 'application/json' });
+          res.end('RESOURCE_EXHAUSTED: quota exceeded');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ conversation: { id: `conv-${spawnedModels.length}` } }));
+      } else if ((req.url ?? '').endsWith('/GetConversation')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-01-01T00:00:00Z' },
+          }),
+        );
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      }
+    });
+  });
+  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Demo\n');
+    execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const ticketsRoot = join(repoDir, 'docs', 'tickets');
+    for (const dir of ['backlog', 'todo', 'in-progress', 'done']) {
+      mkdirSync(join(ticketsRoot, dir), { recursive: true });
+    }
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'wave-T01-alpha.md'),
+      '# Wave — T01: Alpha\n\n- **Spec:** none\n- **Blocked by:** none\n- **Scope:** `src/alpha.ts`\n- **Model:** `gemini-4-neon-high`\n',
+    );
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'wave-T02-conflict.md'),
+      '# Wave — T02: Conflict\n\n- **Spec:** none\n- **Blocked by:** none\n- **Scope:** `src/alpha.ts`\n',
+    );
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'wave-T03-beta.md'),
+      '# Wave — T03: Beta\n\n- **Spec:** none\n- **Blocked by:** none\n- **Scope:** `src/beta.ts`\n',
+    );
+
+    const agAddr = mockAg.address();
+    assert.ok(typeof agAddr === 'object' && agAddr);
+    const config = loadProjectConfig({
+      cwd: repoDir,
+      explicitRoot: ticketsRoot,
+      worktreeDir: worktreesDir,
+    });
+    config.maxConcurrency = 2;
+    config.fallbackModels = ['gemini-4-hydrogen-medium'];
+
+    const handle = await startDashboardServer({
+      config,
+      port: 0,
+      autoSpawn: true,
+      agentPollIntervalMs: 0,
+      antigravity: {
+        lsAddress: `127.0.0.1:${agAddr.port}`,
+        csrfToken: 'csrf',
+        projectId: 'proj',
+      },
+    });
+
+    try {
+      // Spawn wave: picks T01 (triggers quota fallback to gemini-4-hydrogen-medium) and T03, skips conflicting T02
+      const waveRes = await fetch(`${handle.url}/api/spawn-wave`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(waveRes.status, 200);
+      const waveData = (await waveRes.json()) as DashboardSnapshot & {
+        spawned: { ok: boolean; ticketId: string; model?: string }[];
+      };
+      assert.deepEqual(
+        waveData.spawned.map((s) => s.ticketId),
+        ['wave-T01-alpha', 'wave-T03-beta'],
+      );
+      assert.deepEqual(spawnedModels, [
+        'gemini-4-neon-high',
+        'gemini-4-hydrogen-medium',
+        'gemini-4-hydrogen-medium',
+      ]);
+      const conflictCard = waveData.tickets.find((t) => t.id === 'wave-T02-conflict');
+      assert.deepEqual(conflictCard?.conflictsWith, ['T01']);
+
+      // Dirty worktree blocks /api/handoff with HTTP 409 unless force=true or committed
+      const wtAlpha = join(worktreesDir, 'wave-T01-alpha');
+      writeFileSync(join(wtAlpha, 'alpha.txt'), 'uncommitted\n');
+      const dirtyHandoff = await fetch(`${handle.url}/api/handoff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'wave-T01-alpha' }),
+      });
+      assert.equal(dirtyHandoff.status, 409);
+
+      // Commit in worktree, then review & merge via CLI
+      execFileSync('git', ['add', 'alpha.txt'], { cwd: wtAlpha, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'feat: add alpha'], { cwd: wtAlpha, stdio: 'ignore' });
+      const review = inspectTicketWorktree(config, 'wave-T01-alpha');
+      assert.equal(review.clean, true);
+      assert.equal(review.aheadCount, 1);
+      assert.equal(review.mergeable, true);
+
+      const repoCwd = resolve(import.meta.dirname, '..');
+      const { stdout: reviewOut } = await execFileAsync(
+        'node',
+        ['src/cli.ts', '--review', 'wave-T01-alpha', '--port', String(handle.port)],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(reviewOut, /REVIEW wave-T01-alpha clean=true ahead=1 mergeable=true/);
+
+      const { stdout: mergeOut } = await execFileAsync(
+        'node',
+        ['src/cli.ts', '--merge', 'wave-T01-alpha', '--port', String(handle.port)],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(mergeOut, /MERGED wave-T01-alpha/);
+      assert.equal(existsSync(join(repoDir, 'alpha.txt')), true);
+      assert.equal(existsSync(wtAlpha), false);
+
+      // Metrics endpoint + CLI --metrics + --doctor
+      const metricsRes = await fetch(`${handle.url}/api/metrics`);
+      const metrics = (await metricsRes.json()) as MetricsSummary;
+      assert.ok(metrics.totalEvents >= 3);
+
+      const { stdout: doctorOut } = await execFileAsync(
+        'node',
+        ['src/cli.ts', '--doctor', '--port', String(handle.port)],
+        { cwd: repoCwd, encoding: 'utf8' },
+      );
+      assert.match(doctorOut, /mergeTree=true/);
+      assert.match(doctorOut, /serverRunning=true/);
+
+      // MCP initialize, tools/list, and tools/call
+      const mcpInit = await handleMcpRequest(
+        { jsonrpc: '2.0', id: 1, method: 'initialize' },
+        { config, port: handle.port },
+      );
+      assert.equal((mcpInit?.['result'] as { protocolVersion: string }).protocolVersion, '2024-11-05');
+      const mcpTools = await handleMcpRequest(
+        { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        { config, port: handle.port },
+      );
+      assert.ok(((mcpTools?.['result'] as { tools: unknown[] }).tools).length >= 6);
+      const mcpList = await handleMcpRequest(
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_tickets', arguments: {} } },
+        { config, port: handle.port },
+      );
+      assert.equal((mcpList?.['result'] as { isError?: boolean }).isError, undefined);
+
+      // Cleanup wave-T03-beta worktree before tmp removal
+      ensureTicketWorktree(config, 'wave-T03-beta');
+      const wtReview = (await (
+        await fetch(`${handle.url}/api/review?id=wave-T03-beta`)
+      ).json()) as WorktreeReview;
+      assert.equal(wtReview.exists, true);
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    await new Promise<void>((resolvePromise) => mockAg.close(() => resolvePromise()));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

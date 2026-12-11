@@ -124,7 +124,7 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       const handoffRes = await fetch(`${handle.url}/api/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T01-test', commit: 'abc1234', summary: 'Implemented T01' }),
+        body: JSON.stringify({ id: 'feat-T01-test', commit: 'abc1234', force: true, summary: 'Implemented T01' }),
       });
       assert.equal(handoffRes.status, 200);
       const waitedRes = await waitPromise;
@@ -194,7 +194,7 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       const readyRes = await fetch(`${handle.url}/api/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T02-idle', commit: 'def5678', summary: 'Completed after background tasks' }),
+        body: JSON.stringify({ id: 'feat-T02-idle', commit: 'def5678', force: true, summary: 'Completed after background tasks' }),
       });
       assert.equal(readyRes.status, 200);
       assert.equal(existsSync(join(ticketsRoot, 'done', 'feat-T02-idle.md')), true);
@@ -264,6 +264,7 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
           String(handle.port),
           '--commit',
           'cli999',
+          '--force',
           '--summary',
           'CLI handoff',
         ],

@@ -1,14 +1,18 @@
 #!/usr/bin/env node
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadProjectConfig } from './config.ts';
+import { loadProjectConfig, resolveAntigravityConfig } from './config.ts';
 import { createLogger } from './logger.ts';
+import { startMcpServer } from './mcp.ts';
+import { summarizeMetrics } from './metrics.ts';
 import { startDashboardServer } from './server.ts';
 import { TicketStore } from './store.ts';
-import type { DashboardSnapshot, HandoffEvent } from './types.ts';
+import type { DashboardSnapshot, HandoffEvent, WorktreeReview } from './types.ts';
 import { STATUSES } from './types.ts';
 import { waitForClaim } from './watcher.ts';
+import { inspectTicketWorktree } from './worktree.ts';
 
 interface CliArgs {
   help: boolean;
@@ -29,6 +33,15 @@ interface CliArgs {
   root?: string;
   handoffId?: string;
   finalizeId?: string;
+  reviewId?: string;
+  mergeId?: string;
+  spawnWave: boolean;
+  maxConcurrency?: number;
+  metrics: boolean;
+  doctor: boolean;
+  mcp: boolean;
+  open: boolean;
+  force: boolean;
   commit?: string;
   summary?: string;
   blocked: boolean;
@@ -54,6 +67,15 @@ function parseCliArgs(argv: string[]): CliArgs {
   let root: string | undefined;
   let handoffId: string | undefined;
   let finalizeId: string | undefined;
+  let reviewId: string | undefined;
+  let mergeId: string | undefined;
+  let spawnWave = false;
+  let maxConcurrency: number | undefined;
+  let metrics = false;
+  let doctor = false;
+  let mcp = false;
+  let open = false;
+  let force = false;
   let commit: string | undefined;
   let summary: string | undefined;
   let blocked = false;
@@ -69,12 +91,19 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--wait-claim') waitClaim = true;
     else if (arg === '--wait-handoff' || arg === '--wait') waitHandoff = true;
     else if (arg === '--auto-spawn') autoSpawn = true;
+    else if (arg === '--spawn-wave') spawnWave = true;
+    else if (arg === '--metrics') metrics = true;
+    else if (arg === '--doctor') doctor = true;
+    else if (arg === '--mcp') mcp = true;
+    else if (arg === '--open') open = true;
+    else if (arg === '--force') force = true;
     else if (arg === '--quiet' || arg === '-q') quiet = true;
     else if (arg === '--json') json = true;
     else if (arg === '--blocked') blocked = true;
     else if (arg === '--no-archive') noArchive = true;
     else if (arg === '--port' && argv[i + 1]) port = Number(argv[++i]);
     else if (arg === '--timeout' && argv[i + 1]) timeout = Number(argv[++i]);
+    else if (arg === '--max-concurrency' && argv[i + 1]) maxConcurrency = Number(argv[++i]);
     else if (arg === '--ignore' && argv[i + 1]) {
       ignore.push(
         ...argv[++i]
@@ -87,6 +116,8 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--root' && argv[i + 1]) root = argv[++i];
     else if (arg === '--handoff' && argv[i + 1]) handoffId = argv[++i];
     else if (arg === '--finalize' && argv[i + 1]) finalizeId = argv[++i];
+    else if (arg === '--review' && argv[i + 1]) reviewId = argv[++i];
+    else if (arg === '--merge' && argv[i + 1]) mergeId = argv[++i];
     else if (arg === '--commit' && argv[i + 1]) commit = argv[++i];
     else if (arg === '--summary' && argv[i + 1]) summary = argv[++i];
   }
@@ -109,6 +140,15 @@ function parseCliArgs(argv: string[]): CliArgs {
     root,
     handoffId,
     finalizeId,
+    reviewId,
+    mergeId,
+    spawnWave,
+    maxConcurrency,
+    metrics,
+    doctor,
+    mcp,
+    open,
+    force,
     commit,
     summary,
     blocked,
@@ -159,7 +199,7 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked]] [--finalize <id> [--no-archive]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]',
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]',
     );
     return;
   }
@@ -201,6 +241,7 @@ async function main(): Promise<void> {
         commit: args.commit ?? '',
         summary: args.summary ?? '',
         status,
+        force: args.force,
       }),
     });
     if (!res.ok) {
@@ -263,11 +304,143 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (args.mergeId) {
+    const res = await fetch(`http://127.0.0.1:${args.port}/api/merge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: args.mergeId,
+        archive: !args.noArchive,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`merge HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as DashboardSnapshot & {
+      merged?: { commit: string; baseBranch: string };
+      pruned?: string[];
+    };
+    if (args.json) {
+      console.log(JSON.stringify({ id: args.mergeId, merged: data.merged, pruned: data.pruned ?? [] }, null, 2));
+    } else {
+      console.log(
+        `MERGED ${args.mergeId} commit=${data.merged?.commit || 'none'} base=${data.merged?.baseBranch || 'HEAD'} pruned=${data.pruned?.length ? data.pruned.join(',') : 'none'}`,
+      );
+    }
+    return;
+  }
+
+  if (args.spawnWave) {
+    const res = await fetch(`http://127.0.0.1:${args.port}/api/spawn-wave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(args.maxConcurrency ? { maxConcurrency: args.maxConcurrency } : {}),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`spawn-wave HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as DashboardSnapshot & { spawned?: { ok: boolean; ticketId: string }[] };
+    if (args.json) {
+      console.log(JSON.stringify(data.spawned ?? [], null, 2));
+    } else {
+      const okCount = (data.spawned ?? []).filter((s) => s.ok).length;
+      console.log(`SPAWN_WAVE spawned=${okCount}`);
+    }
+    return;
+  }
+
   const config = loadProjectConfig({
     explicitRoot: args.root,
     worktreeDir: args.worktreeDir,
     model: args.model,
   });
+
+  if (args.mcp) {
+    startMcpServer({ config, port: args.port });
+    return;
+  }
+
+  if (args.doctor) {
+    let gitVersion = 'missing';
+    let mergeTreeOk = false;
+    try {
+      gitVersion = execFileSync('git', ['--version'], { encoding: 'utf8' }).trim();
+      execFileSync('git', ['merge-tree', '--help'], { stdio: 'ignore' });
+      mergeTreeOk = true;
+    } catch {
+      mergeTreeOk = false;
+    }
+    const ag = resolveAntigravityConfig(undefined, config.model);
+    let serverRunning = false;
+    try {
+      const res = await fetch(`http://127.0.0.1:${args.port}/api/tickets`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      serverRunning = res.ok;
+    } catch {
+      serverRunning = false;
+    }
+    const report = {
+      node: process.version,
+      git: gitVersion,
+      mergeTree: mergeTreeOk,
+      repoRoot: config.repoRoot,
+      ticketsRoot: config.ticketsRoot,
+      antigravityEnv: Boolean(ag),
+      model: config.model,
+      maxConcurrency: config.maxConcurrency,
+      serverRunning,
+      port: args.port,
+    };
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(`node=${report.node} git="${report.git}" mergeTree=${report.mergeTree}`);
+      console.log(`repo=${report.repoRoot} tickets=${report.ticketsRoot}`);
+      console.log(
+        `antigravityEnv=${report.antigravityEnv} model=${report.model} maxConcurrency=${report.maxConcurrency} serverRunning=${report.serverRunning}`,
+      );
+    }
+    return;
+  }
+
+  if (args.reviewId) {
+    let review: WorktreeReview;
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${args.port}/api/review?id=${encodeURIComponent(args.reviewId)}`,
+        { signal: AbortSignal.timeout(1500) },
+      );
+      if (!res.ok) throw new Error('HTTP error');
+      review = (await res.json()) as WorktreeReview;
+    } catch {
+      review = inspectTicketWorktree(config, args.reviewId);
+    }
+    if (args.json) {
+      console.log(JSON.stringify(review, null, 2));
+    } else {
+      console.log(
+        `REVIEW ${review.ticketId} clean=${review.clean} ahead=${review.aheadCount} mergeable=${review.mergeable} branch=${review.branch}`,
+      );
+      if (review.diffStat) console.log(review.diffStat);
+      if (review.mergeError) console.log(`conflict: ${review.mergeError}`);
+    }
+    return;
+  }
+
+  if (args.metrics) {
+    const summaryData = summarizeMetrics(config.ticketsRoot);
+    if (args.json) {
+      console.log(JSON.stringify(summaryData, null, 2));
+    } else {
+      console.log(
+        `METRICS events=${summaryData.totalEvents} completed=${summaryData.totalCompleted} avgCycleSec=${Math.round(summaryData.avgCycleMs / 1000)}`,
+      );
+    }
+    return;
+  }
 
   if (args.init) {
     const logger = createLogger({ quiet: args.quiet, json: args.json });
@@ -361,6 +534,24 @@ async function main(): Promise<void> {
       return;
     }
     throw err;
+  }
+
+  if (args.open) {
+    const opener =
+      process.platform === 'darwin'
+        ? ['open', [handle.url]]
+        : process.platform === 'win32'
+          ? ['cmd', ['/c', 'start', handle.url]]
+          : ['xdg-open', [handle.url]];
+    try {
+      const child = spawn(opener[0] as string, opener[1] as string[], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    } catch {
+      // Ignore browser launch failures in headless environments
+    }
   }
 
   const shutdown = (): void => {
