@@ -1,32 +1,43 @@
 # agy-tickets
 
-Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs directly on Node `>= 22.18` with no `node_modules` and no build step.
+A lightweight, local Kanban board and backlog for Antigravity projects. It runs directly with Node.js, requires no dependencies or build step, and can create isolated Git worktrees for tickets.
 
-## Features
-- **Local-first Kanban + Backlog (`docs/tickets/{backlog,todo,in-progress,done}`):** Folder is status; completed specs auto-prune from `done/` once every sibling ticket of that spec finishes (skipping active worktrees until merged).
-- **Unified reactive loop (`--wait` / `--wait-handoff`):** Follows the dashboard UI's `Auto-spawn` toggle using unlimited long-polling (`node:http`). When `Auto-spawn` is **Off**, dragging a ticket to `In Progress` wakes the listener with `CLAIM <id>: <title>`; when **On**, it spawns an isolated worktree agent and waits for explicit handoff (`HANDOFF <id> ... reason=handoff|blocked`).
-- **Worktree orchestration & safety:**
-  - **Scope conflict detection:** Highlights overlapping `Scope:` paths/directories/globs across `in-progress` tickets (`Conflict: <keys>`).
-  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency`.
-  - **Per-ticket `- **Model:**` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`) and tier aliases (`flash_lite`, `flash`, `pro`), with automatic fallback retries on quota/429 errors.
-  - **Observational turn polling:** Polls `GetConversation` for `Agent: Working` / `Agent: Idle <N>m` badges without auto-completing on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running).
-  - **Pre-handoff guard & merge review:** Rejects `ready` handoffs on dirty or zero-commit worktrees (HTTP `409`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, and merges/cleans up/archives in one step via `--merge`.
-- **Built-in stdio MCP server (`--mcp`):** Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket` over newline-delimited JSON-RPC 2.0.
-- **Zero-build UI:** `Board` (`B`), `List` (`L`), `Backlog` (`G`), SVG Dependency `Graph` (`D`), `Cmd/Ctrl+K` Command Palette, inline drawer editing, live SSE event logs (`O`), opt-in browser desktop notifications (`Alerts`), and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
+## Start
 
-## Quickstart (Git Submodule)
+Requires Node.js 22.18 or newer.
 
 ```bash
 git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
 node tools/agy-tickets/src/cli.ts --doctor
+node tools/agy-tickets/src/cli.ts --open
 ```
 
-`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
+`--init` creates the specs and ticket directories and installs the bundled agent skills. `--doctor` checks the local setup. `--open` starts the dashboard and opens it in your browser.
 
-## Configuration (`agy-tickets.json`)
+## Ticket workflow
 
-Place at the host repository root to customize paths, concurrency, fallback models, or worker prompt commands:
+Tickets live in `docs/tickets/{backlog,todo,in-progress,done}`. Move a ticket between folders to change its status. The dashboard also provides Kanban, list, backlog, and dependency views.
+
+```text
+node tools/agy-tickets/src/cli.ts --status
+node tools/agy-tickets/src/cli.ts --wait
+node tools/agy-tickets/src/cli.ts --spawn-wave
+```
+
+- `--status` shows current tickets and server state.
+- `--wait` listens for tickets moved into `In Progress`.
+- `--spawn-wave` creates worktrees for ready, non-conflicting tickets.
+
+For automatic worktree agents, start the dashboard from an Antigravity agent shell:
+
+```bash
+node tools/agy-tickets/src/cli.ts --auto-spawn
+```
+
+## Configuration
+
+Create `agy-tickets.json` in the host repository root:
 
 ```json
 {
@@ -36,33 +47,24 @@ Place at the host repository root to customize paths, concurrency, fallback mode
   "branchPrefix": "ticket/",
   "model": "gemini-4-hydrogen-medium",
   "maxConcurrency": 2,
-  "fallbackModels": ["gemini-4-hydrogen-medium", "flash"],
-  "staleMinutes": 10,
-  "worktreeSetupCommand": "pnpm install --prefer-offline",
-  "verifyCommand": "just check && just lint && just test"
+  "verifyCommand": "pnpm test"
 }
 ```
 
-## CLI Reference
+Useful options include `fallbackModels`, `staleMinutes`, and `worktreeSetupCommand`.
 
-```text
-agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor]
-            [--metrics] [--mcp] [--open]
-            [--wait | --wait-handoff [--timeout <s>]]
-            [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
-            [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]
-            [--spawn-wave [--max-concurrency <n>]]
-            [--wait-claim [--ignore a,b] [--timeout <s>]]
-            [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
-            [--quiet] [--json]
-```
+## MCP
 
-## Agent Usage
-
-Launch the dashboard daemon from an **Antigravity agent shell** so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID` are inherited. See [AGENTS.md](AGENTS.md) and [skills/ticket-board/SKILL.md](skills/ticket-board/SKILL.md) for the `--status` / `--auto-spawn` / `--wait` / `--merge` loop.
-
-## Tests
+Run the stdio MCP server with:
 
 ```bash
-node --test tests/*.test.ts
+node tools/agy-tickets/src/cli.ts --mcp
+```
+
+It exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket`.
+
+## Test
+
+```bash
+npm test
 ```
