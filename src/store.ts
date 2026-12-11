@@ -32,7 +32,7 @@ interface CachedTicketEntry {
 const DEFAULT_AUTOMATION: DashboardAutomation = {
   autoSpawn: false,
   antigravityReady: false,
-  model: 'flash',
+  model: 'gemini-4-hydrogen-medium',
 };
 
 export function findPrunableTickets(tickets: readonly TicketSummary[]): TicketSummary[] {

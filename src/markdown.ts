@@ -34,7 +34,16 @@ function parseTitleParts(
   const fullTitle = heading || id;
   const idMatch = id.match(/-(T\d+)-/i);
   const headingMatch = fullTitle.match(/^(.*?)\s*[—-]\s*(T\d+):\s*(.+)$/i);
-  const key = (idMatch?.[1] ?? headingMatch?.[2] ?? id.slice(0, 8)).toUpperCase();
+  if (!idMatch && id.startsWith('backlog-')) {
+    const backlogHeading = fullTitle.match(/^Backlog\s*[—-]\s*(.+)$/i);
+    return {
+      key: 'BACKLOG',
+      title: backlogHeading?.[1]?.trim() || fullTitle,
+      fullTitle,
+      epic: 'Backlog',
+    };
+  }
+  const key = (idMatch?.[1] ?? headingMatch?.[2] ?? id.slice(0, 8).replace(/-+$/, '')).toUpperCase();
   const title = headingMatch?.[3]?.trim() || fullTitle;
   const specBase = spec ? basename(spec, '.md') : '';
   const epic = headingMatch?.[1]?.trim() || specBase;

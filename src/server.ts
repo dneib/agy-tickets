@@ -177,6 +177,7 @@ export async function startDashboardServer(options: {
   const ui = loadStaticUiBuffers();
   const clients = new Set<ServerResponse>();
   let autoSpawn = Boolean(options.autoSpawn);
+  let selectedModel = options.model ?? config.model;
   const inFlightSpawns = new Set<string>();
   const agentStateCache = new Map<string, { state: AgentRunState; checkedAt: number }>();
 
@@ -184,8 +185,8 @@ export async function startDashboardServer(options: {
     resolveAntigravityConfig(
       options.antigravity === null
         ? null
-        : { ...(options.antigravity ?? {}), ...(options.model ? { model: options.model } : {}) },
-      config.model,
+        : { ...(options.antigravity ?? {}), model: selectedModel },
+      selectedModel,
     );
 
   const buildSnapshot = async (enrichAgentState = false): Promise<DashboardSnapshot> => {
@@ -193,7 +194,7 @@ export async function startDashboardServer(options: {
     const snapshot = store.scan({
       autoSpawn,
       antigravityReady: Boolean(ag),
-      model: ag?.model ?? config.model,
+      model: ag?.model ?? selectedModel,
     });
     if (enrichAgentState && ag) {
       const now = Date.now();
@@ -345,9 +346,17 @@ export async function startDashboardServer(options: {
     if (pathname === '/api/config' && req.method === 'POST') {
       void readJsonBody(req)
         .then(async (body) => {
+          let changed = false;
           if (typeof body['autoSpawn'] === 'boolean') {
             autoSpawn = body['autoSpawn'];
-            logger.log('config.update', { autoSpawn });
+            changed = true;
+          }
+          if (typeof body['model'] === 'string' && body['model'].trim()) {
+            selectedModel = body['model'].trim();
+            changed = true;
+          }
+          if (changed) {
+            logger.log('config.update', { autoSpawn, model: selectedModel });
           }
           const snapshot = await buildSnapshot(false);
           void broadcast();
