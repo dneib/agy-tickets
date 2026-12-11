@@ -120,10 +120,17 @@ function statusBadge(ticket) {
 }
 
 function agentBadge(ticket) {
-  const handoffTag = ticket.handoff === 'ready' ? '<span class="tag ready">Handoff: Ready</span>' : '';
-  if (!ticket.conversationId) return handoffTag;
-  if (ticket.agentState === 'running') return handoffTag + '<span class="tag running">Agent: Running</span>';
-  if (ticket.agentState === 'idle') return handoffTag + '<span class="tag">Agent: Idle</span>';
+  let handoffTag = '';
+  if (ticket.handoff === 'ready') handoffTag = '<span class="tag ready">Handoff: Ready</span>';
+  else if (ticket.handoff === 'blocked') handoffTag = '<span class="tag blocked">Handoff: Blocked</span>';
+  else if (ticket.handoff === 'merged') handoffTag = '<span class="tag ready">Merged</span>';
+  if (!ticket.conversationId || ticket.handoff === 'ready' || ticket.handoff === 'merged') {
+    return handoffTag;
+  }
+  if (ticket.agentState === 'running') return handoffTag + '<span class="tag running">Agent: Working</span>';
+  if (ticket.agentState === 'idle') {
+    return handoffTag + '<span class="tag" title="Antigravity turn is idle — may still be waiting on background tasks or input until /api/handoff is called">Agent: Idle / Waiting</span>';
+  }
   if (ticket.agentState === 'cancelling') return handoffTag + '<span class="tag active">Agent: Stopping</span>';
   return handoffTag + '<span class="tag active">Agent</span>';
 }
@@ -175,6 +182,20 @@ async function spawnAgent(id) {
         : 'Spawn failed: ' + snap.spawn.error,
       !snap.spawn.ok,
     );
+  }
+}
+
+async function triggerManualHandoff(id) {
+  const res = await fetch('/api/handoff', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, summary: 'Marked ready manually from dashboard' }),
+  });
+  if (res.ok) {
+    render(await res.json());
+    showToast('Marked ' + id + ' handoff ready');
+  } else {
+    showToast('Handoff failed: ' + (await res.text()), true);
   }
 }
 
@@ -263,9 +284,12 @@ function renderDrawer() {
       + (ticket.conversationId ? 'Agent spawned' : 'Spawn Agent (Worktree)')
       + '</button>'
     : '';
-  const agentSection = (agentTags.length || spawnBtn)
+  const handoffBtn = ticket.conversationId && ticket.handoff !== 'ready' && ticket.handoff !== 'merged'
+    ? '<button type="button" id="drawer-handoff-btn" class="promote-btn">Mark Handoff Ready</button>'
+    : '';
+  const agentSection = (agentTags.length || spawnBtn || handoffBtn)
     ? '<div><div class="drawer-section-label">Antigravity Worktree Agent</div><div class="tag-row">'
-      + spawnBtn + agentTags.join('') + '</div></div>'
+      + spawnBtn + handoffBtn + agentTags.join('') + '</div></div>'
     : '';
 
   const commitSection = ticket.implementedIn
@@ -304,6 +328,12 @@ function renderDrawer() {
   if (drawerSpawnBtn) {
     drawerSpawnBtn.addEventListener('click', () => {
       void spawnAgent(ticket.id);
+    });
+  }
+  const drawerHandoffBtn = document.getElementById('drawer-handoff-btn');
+  if (drawerHandoffBtn) {
+    drawerHandoffBtn.addEventListener('click', () => {
+      void triggerManualHandoff(ticket.id);
     });
   }
   for (const btn of drawerBodyEl.querySelectorAll('[data-move-to]')) {

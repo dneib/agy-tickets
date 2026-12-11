@@ -26,7 +26,7 @@ export async function createConversation(
         ...(agConfig.projectId ? { projectId: agConfig.projectId } : {}),
         title: payload.title,
         tags: payload.tags,
-        model: payload.model ?? agConfig.model ?? 'flash',
+        model: payload.model ?? agConfig.model ?? 'gemini-4-hydrogen-medium',
         prompt: [{ text: payload.promptText }],
       }),
     },
