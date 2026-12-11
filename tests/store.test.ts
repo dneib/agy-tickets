@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { readSpecDocument, TicketStore } from '../src/store.ts';
+
+test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec security', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-store-'));
+  try {
+    const root = join(tmp, 'docs', 'tickets');
+    const specs = join(tmp, 'docs', 'specs');
+    mkdirSync(specs, { recursive: true });
+    writeFileSync(join(specs, 'demo.md'), '# Demo Spec\n');
+    for (const dir of ['backlog', 'todo', 'in-progress', 'done']) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, 'done', '.gitkeep'), '');
+
+    writeFileSync(
+      join(root, 'todo', 'demo-T01-first.md'),
+      '# Demo — T01: First\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** none\n',
+    );
+    writeFileSync(
+      join(root, 'todo', 'demo-T02-second.md'),
+      '# Demo — T02: Second\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** demo-T01-first\n',
+    );
+
+    const store = new TicketStore(root, 'demo');
+    const idea = store.createBacklog('Future idea');
+    assert.ok(idea);
+    assert.equal(idea.id, 'backlog-future-idea');
+
+    const snap1 = store.scan();
+    assert.equal(snap1.total, 3);
+    assert.equal(snap1.counts.backlog, 1);
+    assert.equal(snap1.counts.ready, 1);
+    assert.equal(snap1.counts.blocked, 1);
+    assert.equal(snap1.percentDone, 0);
+
+    // Move T01 to done -> active cycle becomes 50% (backlog ignored in percentDone)
+    const move1 = store.move('demo-T01-first', 'done');
+    assert.deepEqual(move1, { movedFrom: 'todo', pruned: [] });
+    const snap2 = store.scan();
+    assert.equal(snap2.percentDone, 50);
+    assert.equal(snap2.counts.blocked, 0);
+    assert.equal(snap2.counts.ready, 1);
+
+    // Move T02 to done -> auto-prunes demo-T01 & demo-T02 while keeping .gitkeep & backlog
+    const move2 = store.move('demo-T02-second', 'done');
+    assert.equal(move2?.movedFrom, 'todo');
+    assert.deepEqual(move2?.pruned, ['demo-T01-first', 'demo-T02-second']);
+    assert.equal(existsSync(join(root, 'done', '.gitkeep')), true);
+    assert.equal(store.scan().total, 1);
+
+    // Backlog sibling protects done blocker from explicit pruneCompleted
+    writeFileSync(
+      join(root, 'done', 'active-T01.md'),
+      '# Active — T01: Done\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** none\n',
+    );
+    writeFileSync(
+      join(root, 'backlog', 'active-T02.md'),
+      '# Active — T02: Later\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** active-T01\n',
+    );
+    assert.deepEqual(store.pruneCompleted(), []);
+
+    // Path traversal check
+    assert.equal(readSpecDocument(tmp, specs, 'docs/specs/demo.md'), '# Demo Spec\n');
+    assert.equal(readSpecDocument(tmp, specs, '../package.json'), null);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,231 @@
+#!/usr/bin/env node
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { loadProjectConfig } from './config.ts';
+import { createLogger } from './logger.ts';
+import { startDashboardServer } from './server.ts';
+import { TicketStore } from './store.ts';
+import { STATUSES } from './types.ts';
+import { waitForClaim } from './watcher.ts';
+
+interface CliArgs {
+  help: boolean;
+  init: boolean;
+  once: boolean;
+  prune: boolean;
+  waitClaim: boolean;
+  autoSpawn: boolean;
+  quiet: boolean;
+  json: boolean;
+  port: number;
+  timeout?: number;
+  ignore: string[];
+  model?: string;
+  worktreeDir?: string;
+  root?: string;
+}
+
+function parseCliArgs(argv: string[]): CliArgs {
+  let help = false;
+  let init = false;
+  let once = false;
+  let prune = false;
+  let waitClaim = false;
+  let autoSpawn = false;
+  let quiet = false;
+  let json = false;
+  let port = 4310;
+  let timeout: number | undefined;
+  const ignore: string[] = [];
+  let model: string | undefined;
+  let worktreeDir: string | undefined;
+  let root: string | undefined;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') help = true;
+    else if (arg === '--init') init = true;
+    else if (arg === '--once') once = true;
+    else if (arg === '--prune') prune = true;
+    else if (arg === '--wait-claim') waitClaim = true;
+    else if (arg === '--auto-spawn') autoSpawn = true;
+    else if (arg === '--quiet' || arg === '-q') quiet = true;
+    else if (arg === '--json') json = true;
+    else if (arg === '--port' && argv[i + 1]) port = Number(argv[++i]);
+    else if (arg === '--timeout' && argv[i + 1]) timeout = Number(argv[++i]);
+    else if (arg === '--ignore' && argv[i + 1]) {
+      ignore.push(
+        ...argv[++i]
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+    } else if (arg === '--model' && argv[i + 1]) model = argv[++i];
+    else if (arg === '--worktree-dir' && argv[i + 1]) worktreeDir = argv[++i];
+    else if (arg === '--root' && argv[i + 1]) root = argv[++i];
+  }
+  return {
+    help,
+    init,
+    once,
+    prune,
+    waitClaim,
+    autoSpawn,
+    quiet,
+    json,
+    port,
+    timeout,
+    ignore,
+    model,
+    worktreeDir,
+    root,
+  };
+}
+
+function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: string): string[] {
+  const actions: string[] = [];
+  mkdirSync(specsRoot, { recursive: true });
+  for (const status of STATUSES) {
+    mkdirSync(join(ticketsRoot, status), { recursive: true });
+  }
+  actions.push(`ensured ${specsRoot} and ${ticketsRoot}/{${STATUSES.join(',')}}`);
+
+  const gitignorePath = join(repoRoot, '.gitignore');
+  const existingIgnore = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf8') : '';
+  const missingEntries = ['docs/specs/', 'docs/tickets/'].filter(
+    (entry) => !existingIgnore.split(/\r?\n/).some((line) => line.trim() === entry),
+  );
+  if (missingEntries.length > 0) {
+    const suffix = (existingIgnore.endsWith('\n') || existingIgnore === '' ? '' : '\n') +
+      missingEntries.join('\n') +
+      '\n';
+    writeFileSync(gitignorePath, existingIgnore + suffix, 'utf8');
+    actions.push(`added ${missingEntries.join(', ')} to .gitignore`);
+  }
+
+  const hostSkillsDir = join(repoRoot, '.agents', 'skills');
+  const moduleSkillsDir = resolve(import.meta.dirname, '..', 'skills');
+  mkdirSync(hostSkillsDir, { recursive: true });
+  for (const skill of ['to-spec', 'to-tickets', 'implement-ticket']) {
+    const target = join(hostSkillsDir, skill);
+    if (existsSync(target)) {
+      actions.push(`kept existing host skill .agents/skills/${skill}`);
+      continue;
+    }
+    const source = join(moduleSkillsDir, skill);
+    if (existsSync(source)) {
+      symlinkSync(relative(hostSkillsDir, source), target, 'dir');
+      actions.push(`linked .agents/skills/${skill}`);
+    }
+  }
+  return actions;
+}
+
+async function main(): Promise<void> {
+  const args = parseCliArgs(process.argv.slice(2));
+  if (args.help) {
+    console.log(
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
+    );
+    return;
+  }
+
+  const config = loadProjectConfig({
+    explicitRoot: args.root,
+    worktreeDir: args.worktreeDir,
+    model: args.model,
+  });
+
+  if (args.init) {
+    const logger = createLogger({ quiet: args.quiet, json: args.json });
+    const actions = initHostProject(config.repoRoot, config.ticketsRoot, config.specsRoot);
+    logger.log('init.done', { repo: config.repoRoot, steps: actions.length });
+    if (!args.json && !args.quiet) {
+      for (const action of actions) console.log(`- ${action}`);
+    }
+    return;
+  }
+
+  const store = new TicketStore(config.ticketsRoot, config.projectName);
+
+  if (args.prune) {
+    const pruned = store.pruneCompleted();
+    const snapshot = store.scan();
+    if (args.json) {
+      console.log(JSON.stringify({ pruned, snapshot }, null, 2));
+    } else {
+      console.log(
+        `Pruned ${pruned.length} completed ticket(s): ${pruned.length ? pruned.join(', ') : 'none'}`,
+      );
+      console.log(
+        `Remaining (${snapshot.counts.done}/${snapshot.total} done, ${snapshot.counts.backlog} backlog, ${snapshot.counts.ready} ready, ${snapshot.counts.blocked} blocked, ${snapshot.counts.inProgress} in-progress)`,
+      );
+    }
+    return;
+  }
+
+  if (args.once) {
+    const snapshot = store.scan();
+    if (args.json) {
+      console.log(JSON.stringify(snapshot, null, 2));
+    } else {
+      const activeTotal = snapshot.counts.todo + snapshot.counts.inProgress + snapshot.counts.done;
+      console.log(
+        `Tickets (${snapshot.counts.done}/${activeTotal} done, ${snapshot.percentDone}%): ` +
+          `${snapshot.counts.backlog} backlog, ${snapshot.counts.ready} ready, ${snapshot.counts.blocked} blocked, ${snapshot.counts.inProgress} in-progress`,
+      );
+      for (const ticket of snapshot.tickets) {
+        const tag =
+          (ticket.status === 'todo' || ticket.status === 'backlog') && ticket.blocked
+            ? `${ticket.status}:blocked`
+            : ticket.status;
+        console.log(`- [${tag}] ${ticket.id}: ${ticket.title}`);
+      }
+    }
+    return;
+  }
+
+  if (args.waitClaim) {
+    const logger = createLogger({
+      quiet: args.quiet,
+      json: false,
+      stream: args.json ? process.stderr : process.stdout,
+    });
+    const claimed = await waitForClaim(config.ticketsRoot, {
+      ignore: args.ignore,
+      timeoutSeconds: args.timeout,
+      logger,
+    });
+    if (!claimed) {
+      process.exitCode = 124;
+      return;
+    }
+    if (args.json) {
+      console.log(JSON.stringify(claimed, null, 2));
+    } else {
+      console.log(`CLAIMED ${claimed.id}: ${claimed.title}`);
+    }
+    return;
+  }
+
+  const logger = createLogger({ quiet: args.quiet, json: args.json });
+  const handle = await startDashboardServer({
+    config,
+    port: args.port,
+    autoSpawn: args.autoSpawn,
+    model: args.model,
+    worktreeRoot: args.worktreeDir,
+    logger,
+  });
+
+  const shutdown = (): void => {
+    void handle.close().then(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void main();
+}

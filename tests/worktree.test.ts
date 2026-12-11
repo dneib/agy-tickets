@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { loadProjectConfig } from '../src/config.ts';
+import { ensureTicketWorktree } from '../src/worktree.ts';
+
+test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-wt-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Test\n');
+    execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const config = loadProjectConfig({ cwd: repoDir, worktreeDir: worktreesDir });
+    const first = ensureTicketWorktree(config, 'feat-T01-demo');
+    assert.equal(first.created, true);
+    assert.equal(first.branch, 'ticket/feat-T01-demo');
+    assert.equal(existsSync(join(first.path, '.git')), true);
+
+    const branch = execFileSync('git', ['branch', '--show-current'], {
+      cwd: first.path,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(branch, 'ticket/feat-T01-demo');
+
+    const second = ensureTicketWorktree(config, 'feat-T01-demo');
+    assert.equal(second.created, false);
+    assert.equal(second.path, first.path);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
