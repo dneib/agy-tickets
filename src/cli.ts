@@ -6,6 +6,7 @@ import { loadProjectConfig } from './config.ts';
 import { createLogger } from './logger.ts';
 import { startDashboardServer } from './server.ts';
 import { TicketStore } from './store.ts';
+import type { HandoffEvent } from './types.ts';
 import { STATUSES } from './types.ts';
 import { waitForClaim } from './watcher.ts';
 
@@ -15,6 +16,7 @@ interface CliArgs {
   once: boolean;
   prune: boolean;
   waitClaim: boolean;
+  waitHandoff: boolean;
   autoSpawn: boolean;
   quiet: boolean;
   json: boolean;
@@ -32,6 +34,7 @@ function parseCliArgs(argv: string[]): CliArgs {
   let once = false;
   let prune = false;
   let waitClaim = false;
+  let waitHandoff = false;
   let autoSpawn = false;
   let quiet = false;
   let json = false;
@@ -49,6 +52,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--once') once = true;
     else if (arg === '--prune') prune = true;
     else if (arg === '--wait-claim') waitClaim = true;
+    else if (arg === '--wait-handoff') waitHandoff = true;
     else if (arg === '--auto-spawn') autoSpawn = true;
     else if (arg === '--quiet' || arg === '-q') quiet = true;
     else if (arg === '--json') json = true;
@@ -71,6 +75,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     once,
     prune,
     waitClaim,
+    waitHandoff,
     autoSpawn,
     quiet,
     json,
@@ -126,8 +131,29 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--wait-claim [--ignore a,b] [--timeout <s>]] [--wait-handoff [--port <n>] [--timeout <s>]] [--auto-spawn] [--model <tier>] [--worktree-dir <dir>] [--quiet] [--json]',
     );
+    return;
+  }
+
+  if (args.waitHandoff) {
+    const query = args.timeout ? `?timeout=${args.timeout}` : '';
+    const res = await fetch(`http://127.0.0.1:${args.port}/api/wait-handoff${query}`);
+    if (res.status === 204) {
+      process.exitCode = 124;
+      return;
+    }
+    if (!res.ok) {
+      throw new Error(`wait-handoff HTTP ${res.status}: ${await res.text()}`);
+    }
+    const evt = (await res.json()) as HandoffEvent;
+    if (args.json) {
+      console.log(JSON.stringify(evt, null, 2));
+    } else {
+      console.log(
+        `HANDOFF ${evt.ticketId} branch=${evt.branch} worktree=${evt.worktree} commit=${evt.commit || 'none'} reason=${evt.reason}: ${evt.summary}`,
+      );
+    }
     return;
   }
 

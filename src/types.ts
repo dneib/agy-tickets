@@ -21,9 +21,31 @@ export interface TicketSummary {
   branch: string;
   worktree: string;
   conversationId: string;
+  spawnerId: string;
+  handoff: string;
   agentState?: AgentRunState;
   criteria: string[];
   updatedAt: string;
+}
+
+export interface LogEntry {
+  ts: string;
+  clock: string;
+  event: string;
+  fields: Record<string, string | number | boolean>;
+  line: string;
+}
+
+export interface HandoffEvent {
+  ticketId: string;
+  branch: string;
+  worktree: string;
+  conversationId: string;
+  spawnerId: string;
+  commit: string;
+  summary: string;
+  reason: 'handoff' | 'idle';
+  ts: string;
 }
 
 export interface ProjectConfig {

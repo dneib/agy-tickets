@@ -16,6 +16,12 @@ const backlogFormEl = document.getElementById('backlog-form');
 const backlogInputEl = document.getElementById('backlog-input');
 const modelSelectEl = document.getElementById('model-select');
 const autoSpawnBtn = document.getElementById('auto-spawn-btn');
+const logsBtn = document.getElementById('logs-btn');
+const logsCountEl = document.getElementById('logs-count');
+const logPanelEl = document.getElementById('log-panel');
+const logEntriesEl = document.getElementById('log-entries');
+const logsClearBtn = document.getElementById('logs-clear');
+const logsCloseBtn = document.getElementById('logs-close');
 const toastEl = document.getElementById('toast');
 const pruneDoneBtn = document.getElementById('prune-done');
 const drawerBackdropEl = document.getElementById('drawer-backdrop');
@@ -30,6 +36,8 @@ let selectedSpec = 'all';
 let selectedTicketId = null;
 let draggedTicketId = null;
 let toastTimer = null;
+let logsOpen = localStorage.getItem('ticketsLogsOpen') === 'true';
+const logLines = [];
 const specCache = new Map();
 
 function esc(value) {
@@ -41,6 +49,28 @@ function esc(value) {
     "'": '&#39;',
   })[ch]);
 }
+
+function appendLogEntry(entry, renderNow = true) {
+  logLines.push(entry.line);
+  if (logLines.length > 200) logLines.shift();
+  logsCountEl.textContent = String(logLines.length);
+  if (!renderNow) return;
+  const row = document.createElement('div');
+  row.className = 'log-line';
+  row.textContent = entry.line;
+  logEntriesEl.appendChild(row);
+  if (logEntriesEl.children.length > 200) logEntriesEl.removeChild(logEntriesEl.firstChild);
+  logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
+}
+
+function setLogsOpen(next) {
+  logsOpen = next;
+  localStorage.setItem('ticketsLogsOpen', String(next));
+  logPanelEl.hidden = !next;
+  logsBtn.setAttribute('aria-pressed', String(next));
+  if (next) logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
+}
+setLogsOpen(logsOpen);
 
 function showToast(message, isError = false) {
   toastEl.textContent = message;
@@ -90,11 +120,12 @@ function statusBadge(ticket) {
 }
 
 function agentBadge(ticket) {
-  if (!ticket.conversationId) return '';
-  if (ticket.agentState === 'running') return '<span class="tag running">Agent: Running</span>';
-  if (ticket.agentState === 'idle') return '<span class="tag">Agent: Idle</span>';
-  if (ticket.agentState === 'cancelling') return '<span class="tag active">Agent: Stopping</span>';
-  return '<span class="tag active">Agent</span>';
+  const handoffTag = ticket.handoff === 'ready' ? '<span class="tag ready">Handoff: Ready</span>' : '';
+  if (!ticket.conversationId) return handoffTag;
+  if (ticket.agentState === 'running') return handoffTag + '<span class="tag running">Agent: Running</span>';
+  if (ticket.agentState === 'idle') return handoffTag + '<span class="tag">Agent: Idle</span>';
+  if (ticket.agentState === 'cancelling') return handoffTag + '<span class="tag active">Agent: Stopping</span>';
+  return handoffTag + '<span class="tag active">Agent</span>';
 }
 
 function filteredTickets(snapshot) {
@@ -116,7 +147,9 @@ async function moveTicket(id, to) {
   if (res.ok) {
     const snap = await res.json();
     render(snap);
-    if (snap.spawn) {
+    if (snap.warning) {
+      showToast(snap.warning, true);
+    } else if (snap.spawn) {
       showToast(
         snap.spawn.ok
           ? (snap.spawn.reused ? 'Reused agent ' : 'Spawned agent ') + snap.spawn.conversationId + ' in ' + snap.spawn.branch
@@ -459,6 +492,13 @@ viewListBtn.addEventListener('click', () => { viewMode = 'list'; localStorage.se
 viewBacklogBtn.addEventListener('click', () => { viewMode = 'backlog'; localStorage.setItem('ticketsViewMode', 'backlog'); if (latest) render(latest); });
 autoSpawnBtn.addEventListener('click', () => { void toggleAutoSpawn(); });
 modelSelectEl.addEventListener('change', () => { void setAgentModel(modelSelectEl.value); });
+logsBtn.addEventListener('click', () => { setLogsOpen(!logsOpen); });
+logsCloseBtn.addEventListener('click', () => { setLogsOpen(false); });
+logsClearBtn.addEventListener('click', () => {
+  logLines.length = 0;
+  logEntriesEl.innerHTML = '';
+  logsCountEl.textContent = '0';
+});
 pruneDoneBtn.addEventListener('click', () => { void pruneDoneTickets(); });
 filterEl.addEventListener('input', () => { if (latest) render(latest); });
 drawerCloseEl.addEventListener('click', () => { selectedTicketId = null; if (latest) render(latest); });
@@ -479,11 +519,21 @@ window.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'b') { viewBoardBtn.click(); }
   else if (e.key.toLowerCase() === 'l') { viewListBtn.click(); }
   else if (e.key.toLowerCase() === 'g') { viewBacklogBtn.click(); }
+  else if (e.key.toLowerCase() === 'o') { logsBtn.click(); }
 });
 
 function connect() {
   const source = new EventSource('/events');
   source.onopen = () => { liveEl.classList.add('connected'); liveLabelEl.textContent = 'Live'; };
+  source.addEventListener('logs', (event) => {
+    const entries = JSON.parse(event.data);
+    logLines.length = 0;
+    logEntriesEl.innerHTML = '';
+    for (const entry of entries) appendLogEntry(entry, true);
+  });
+  source.addEventListener('log', (event) => {
+    appendLogEntry(JSON.parse(event.data), true);
+  });
   source.onmessage = (event) => render(JSON.parse(event.data));
   source.onerror = () => { liveEl.classList.remove('connected'); liveLabelEl.textContent = 'Reconnecting'; };
 }

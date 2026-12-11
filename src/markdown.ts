@@ -107,6 +107,8 @@ export function parseTicketMarkdown(
     branch: parseField(lines, 'Branch'),
     worktree: parseField(lines, 'Worktree'),
     conversationId: parseField(lines, 'Conversation'),
+    spawnerId: parseField(lines, 'Spawner'),
+    handoff: parseField(lines, 'Handoff'),
     criteria: parseAcceptanceCriteria(lines),
     updatedAt,
   };

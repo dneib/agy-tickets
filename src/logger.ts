@@ -1,3 +1,5 @@
+import type { LogEntry } from './types.ts';
+
 export interface Logger {
   log: (event: string, fields?: Record<string, string | number | boolean | undefined>) => void;
 }
@@ -17,29 +19,46 @@ function formatValue(value: string | number | boolean): string {
 }
 
 /** Lightweight structured terminal event logger using Node stdout/stderr directly. */
-export function createLogger(options: {
-  quiet?: boolean;
-  json?: boolean;
-  stream?: NodeJS.WritableStream;
-} = {}): Logger {
+export function createLogger(
+  options: {
+    quiet?: boolean;
+    json?: boolean;
+    stream?: NodeJS.WritableStream;
+    onEntry?: (entry: LogEntry) => void;
+  } = {},
+): Logger {
   const quiet = Boolean(options.quiet);
   const json = Boolean(options.json);
   const stream = options.stream ?? process.stdout;
+  const onEntry = options.onEntry;
 
   return {
     log(event, fields = {}) {
-      if (quiet) return;
       const now = new Date();
+      const clock = formatClock(now);
+      const cleanFields: Record<string, string | number | boolean> = {};
+      for (const [key, val] of Object.entries(fields)) {
+        if (val !== undefined && val !== '') {
+          cleanFields[key] = val;
+        }
+      }
+      const pairs = Object.entries(cleanFields)
+        .map(([key, val]) => `${key}=${formatValue(val)}`)
+        .join(' ');
+      const line = pairs ? `[${clock}] ${event} ${pairs}` : `[${clock}] ${event}`;
+      onEntry?.({
+        ts: now.toISOString(),
+        clock,
+        event,
+        fields: cleanFields,
+        line,
+      });
+      if (quiet) return;
       if (json) {
-        stream.write(JSON.stringify({ ts: now.toISOString(), event, ...fields }) + '\n');
+        stream.write(JSON.stringify({ ts: now.toISOString(), event, ...cleanFields }) + '\n');
         return;
       }
-      const pairs = Object.entries(fields)
-        .filter(([, val]) => val !== undefined && val !== '')
-        .map(([key, val]) => `${key}=${formatValue(val!)}`)
-        .join(' ');
-      const line = pairs ? `[${formatClock(now)}] ${event} ${pairs}\n` : `[${formatClock(now)}] ${event}\n`;
-      stream.write(line);
+      stream.write(line + '\n');
     },
   };
 }

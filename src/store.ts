@@ -35,18 +35,23 @@ const DEFAULT_AUTOMATION: DashboardAutomation = {
   model: 'gemini-4-hydrogen-medium',
 };
 
-export function findPrunableTickets(tickets: readonly TicketSummary[]): TicketSummary[] {
+export function findPrunableTickets(
+  tickets: readonly TicketSummary[],
+  options: { skipActiveWorktrees?: boolean } = {},
+): TicketSummary[] {
   const openSpecs = new Set(
     tickets.filter((item) => item.status !== 'done' && item.spec).map((item) => item.spec),
   );
   const referencedByOpen = new Set(
     tickets.filter((item) => item.status !== 'done').flatMap((item) => item.blockedBy),
   );
-  return tickets.filter(
-    (item) =>
-      item.status === 'done' &&
-      (item.spec ? !openSpecs.has(item.spec) : !referencedByOpen.has(item.id)),
-  );
+  return tickets.filter((item) => {
+    if (item.status !== 'done') return false;
+    if (options.skipActiveWorktrees && item.worktree && item.handoff !== 'merged') {
+      return false;
+    }
+    return item.spec ? !openSpecs.has(item.spec) : !referencedByOpen.has(item.id);
+  });
 }
 
 /** High-performance ticket store caching parsed markdown per (mtimeMs, size). */
@@ -126,10 +131,10 @@ export class TicketStore {
     };
   }
 
-  pruneCompleted(): string[] {
+  pruneCompleted(options: { skipActiveWorktrees?: boolean } = {}): string[] {
     const snapshot = this.scan();
     const pruned: string[] = [];
-    for (const ticket of findPrunableTickets(snapshot.tickets)) {
+    for (const ticket of findPrunableTickets(snapshot.tickets, options)) {
       const filePath = join(this.ticketsRoot, 'done', `${ticket.id}.md`);
       if (existsSync(filePath)) {
         unlinkSync(filePath);
@@ -156,7 +161,10 @@ export class TicketStore {
         renameSync(sourcePath, join(targetDir, fileName));
         this.fileCache.delete(sourcePath);
       }
-      const pruned = targetStatus === 'done' && autoPrune ? this.pruneCompleted() : [];
+      const pruned =
+        targetStatus === 'done' && autoPrune
+          ? this.pruneCompleted({ skipActiveWorktrees: true })
+          : [];
       return { movedFrom: currentStatus, pruned };
     }
     return null;

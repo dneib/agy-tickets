@@ -67,3 +67,26 @@ export async function getConversationRunState(
     return 'unknown';
   }
 }
+
+export async function archiveConversation(
+  agConfig: AntigravityConfig,
+  conversationId: string,
+): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `http://${agConfig.lsAddress}/product.v1.ConversationService/UpdateConversation`,
+      {
+        method: 'POST',
+        headers: agHeaders(agConfig.csrfToken),
+        body: JSON.stringify({
+          conversationId,
+          annotations: { archived: true },
+        }),
+        signal: AbortSignal.timeout(1500),
+      },
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
