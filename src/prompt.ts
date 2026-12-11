@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { ProjectConfig, TicketSummary } from './types.ts';
 
 /** Builds a project-agnostic Antigravity worker prompt referencing host skills/config. */
@@ -36,11 +36,18 @@ export function buildTicketPrompt(
     `- Do NOT move or delete ticket files under \`docs/tickets/\`, merge into master/main, or remove the worktree yourself — the dashboard and spawner own those transitions.`,
   );
   if (dashboardUrl) {
+    const cliPath = resolve(import.meta.dirname, 'cli.ts');
+    let port = '4310';
+    try {
+      port = new URL(dashboardUrl).port || '4310';
+    } catch {
+      // Keep default port
+    }
     lines.push(
       `- When all checks pass and your commit is ready for the spawner to review, merge, and clean up, notify the dashboard:`,
-      `  \`curl -fsS -X POST ${dashboardUrl}/api/handoff -H "Content-Type: application/json" -d '{"id":"${ticket.id}","commit":"<short-hash>","summary":"<short summary>"}'\``,
+      `  \`node ${cliPath} --handoff ${ticket.id} --port ${port} --commit <short-hash> --summary "<short summary>"\``,
       `- If you hit a blocker and cannot proceed, report it instead of leaving the ticket silent:`,
-      `  \`curl -fsS -X POST ${dashboardUrl}/api/handoff -H "Content-Type: application/json" -d '{"id":"${ticket.id}","status":"blocked","summary":"<blocker reason>"}'\``,
+      `  \`node ${cliPath} --handoff ${ticket.id} --port ${port} --blocked --summary "<blocker reason>"\``,
     );
   }
   return lines.join('\n');

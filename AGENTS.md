@@ -1,0 +1,18 @@
+# agy-tickets Agent Guide
+
+## Starting the Dashboard
+- Always start the dashboard daemon from an **Antigravity agent shell** (`IsDaemon: true`) so it inherits `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID`.
+- Check whether a server is already running first:
+  `node tools/agy-tickets/src/cli.ts --status` (or `just tickets --status`)
+- Start with worktree auto-spawning enabled:
+  `node tools/agy-tickets/src/cli.ts --auto-spawn` (or `just tickets --auto-spawn`)
+
+## Unified Reactive Loop
+- Arm the reactive listener in the background (`IsDaemon: false`, short `WaitMsBeforeAsync`):
+  `node tools/agy-tickets/src/cli.ts --wait` (alias `--wait-handoff`)
+- When woken up:
+  - **`CLAIM <id>: <title>`** (`Auto-spawn: Off`): implement the ticket directly in the current session, then re-arm `--wait`.
+  - **`HANDOFF <id> branch=... worktree=... commit=... reason=handoff|blocked`**:
+    - Review the commit in the worktree, merge into main/master if ready, remove the worktree and branch, then finalize:
+      `node tools/agy-tickets/src/cli.ts --finalize <id>`
+    - Re-arm `--wait` to wait for the next ticket.

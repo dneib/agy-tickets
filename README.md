@@ -16,7 +16,7 @@ git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
 ```
 
-`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,implement-ticket}` while preserving any existing host-specific skill overrides.
+`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
 
 ## Optional `agy-tickets.json`
 
@@ -37,9 +37,12 @@ Place at the host repository root to customize paths or worker prompt commands:
 ## CLI Usage
 
 ```text
-agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune]
+agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status]
+            [--wait | --wait-handoff [--timeout <s>]]
+            [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked]]
+            [--finalize <id> [--no-archive]]
             [--wait-claim [--ignore a,b] [--timeout <s>]]
-            [--auto-spawn] [--model <tier>] [--worktree-dir <dir>]
+            [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]
 ```
 
