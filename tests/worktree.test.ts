@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadProjectConfig } from '../src/config.ts';
-import { ensureTicketWorktree } from '../src/worktree.ts';
+import { ensureTicketWorktree, mergeAndCleanupWorktree } from '../src/worktree.ts';
 
 test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-wt-'));
@@ -38,6 +38,22 @@ test('ensureTicketWorktree creates and idempotently reuses isolated ticket workt
     const second = ensureTicketWorktree(config, 'feat-T01-demo');
     assert.equal(second.created, false);
     assert.equal(second.path, first.path);
+
+    // Dirty host repository blocks merge cleanly without touching branch or worktree
+    writeFileSync(join(first.path, 'feature.txt'), 'new feature\n');
+    execFileSync('git', ['add', 'feature.txt'], { cwd: first.path, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: add feature'], {
+      cwd: first.path,
+      stdio: 'ignore',
+    });
+
+    writeFileSync(join(repoDir, 'README.md'), '# Uncommitted host edit\n');
+    const dirtyHostRes = mergeAndCleanupWorktree(config, 'feat-T01-demo');
+    assert.equal(dirtyHostRes.ok, false);
+    if (!dirtyHostRes.ok) {
+      assert.match(dirtyHostRes.error, /Base repository has uncommitted changes/);
+    }
+    assert.equal(existsSync(join(first.path, '.git')), true);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

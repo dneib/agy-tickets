@@ -64,6 +64,26 @@ test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec
     );
     assert.deepEqual(store.pruneCompleted(), []);
 
+    // Cross-spec dependency protects completed blocker in done/ even after upstream spec finishes
+    writeFileSync(
+      join(root, 'todo', 'upstream-T01-core.md'),
+      '# Upstream — T01: Core\n\n- **Spec:** `docs/specs/upstream.md`\n- **Blocked by:** none\n',
+    );
+    writeFileSync(
+      join(root, 'todo', 'downstream-T01-ui.md'),
+      '# Downstream — T01: UI\n\n- **Spec:** `docs/specs/downstream.md`\n- **Blocked by:** upstream-T01-core\n',
+    );
+    const crossMove = store.move('upstream-T01-core', 'done');
+    assert.deepEqual(crossMove, { movedFrom: 'todo', pruned: [] });
+    assert.deepEqual(store.pruneCompleted(), []);
+    const crossSnap = store.scan();
+    const downstream = crossSnap.tickets.find((t) => t.id === 'downstream-T01-ui');
+    assert.equal(downstream?.blocked, false);
+
+    // Completing the downstream ticket allows both specs' completed tickets to prune
+    const finishDownstream = store.move('downstream-T01-ui', 'done');
+    assert.deepEqual(finishDownstream?.pruned, ['downstream-T01-ui', 'upstream-T01-core']);
+
     // Path traversal check
     assert.equal(readSpecDocument(tmp, specs, 'docs/specs/demo.md'), '# Demo Spec\n');
     assert.equal(readSpecDocument(tmp, specs, '../package.json'), null);
