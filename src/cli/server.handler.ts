@@ -1,30 +1,47 @@
 import { spawn } from 'node:child_process';
+import { readServerDiscovery } from '../client.ts';
 import { createLogger } from '../logger.ts';
 import { startDashboardServer } from '../server.ts';
 import type { ProjectConfig } from '../types.ts';
 import type { CliArgs } from './args.ts';
 
 export async function runServer(args: CliArgs, config: ProjectConfig): Promise<void> {
-  const logger = createLogger({ quiet: args.quiet, json: args.json });
-  let handle;
-  try {
-    handle = await startDashboardServer({
-      config,
-      port: args.port,
-      autoSpawn: args.autoSpawn,
-      model: args.model,
-      worktreeRoot: args.worktreeDir,
-      logger,
-    });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+  if (!args.portExplicit) {
+    const existing = readServerDiscovery(config.ticketsRoot);
+    if (existing) {
       console.error(
-        `Port ${args.port} is already in use — run with --status to inspect or --port <n>`,
+        `Server already running for ${config.projectName} at ${existing.url} (pid=${existing.pid}) — run with --status to inspect`,
       );
       process.exitCode = 1;
       return;
     }
-    throw err;
+  }
+
+  const logger = createLogger({ quiet: args.quiet, json: args.json });
+  const serverOpts = {
+    config,
+    ...(args.autoSpawnExplicit ? { autoSpawn: args.autoSpawn } : {}),
+    model: args.model,
+    worktreeRoot: args.worktreeDir,
+    logger,
+  };
+  let handle;
+  try {
+    handle = await startDashboardServer({ ...serverOpts, port: args.port });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+      if (!args.portExplicit) {
+        handle = await startDashboardServer({ ...serverOpts, port: 0 });
+      } else {
+        console.error(
+          `Port ${args.port} is already in use — run with --status to inspect or --port <n>`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+    } else {
+      throw err;
+    }
   }
 
   if (args.open) {

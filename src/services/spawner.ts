@@ -1,9 +1,7 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { createConversation, isQuotaError } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import type { Logger } from '../logger.ts';
-import { scopesOverlap, upsertTicketFields } from '../markdown.ts';
+import { scopesOverlap } from '../markdown.ts';
 import { appendMetric } from '../metrics.ts';
 import { buildTicketPrompt } from '../prompt.ts';
 import type { TicketStore } from '../store.ts';
@@ -51,7 +49,7 @@ export async function spawnTicketAgent(options: {
   if (ticket.status !== 'in-progress') {
     store.move(ticket.id, 'in-progress', false);
   }
-  const wt = ensureTicketWorktree(config, ticket.id);
+  const wt = await ensureTicketWorktree(config, ticket.id);
   logger?.log('worktree.ready', {
     ticket: ticket.id,
     branch: wt.branch,
@@ -103,18 +101,15 @@ export async function spawnTicketAgent(options: {
   }
 
   const spawnedAt = new Date().toISOString();
-  const ticketFile = join(config.ticketsRoot, 'in-progress', `${ticket.id}.md`);
-  if (existsSync(ticketFile)) {
-    const spawnerId = process.env['ANTIGRAVITY_CONVERSATION_ID'] ?? '';
-    upsertTicketFields(ticketFile, {
-      Branch: wt.branch,
-      Worktree: wt.path,
-      Conversation: created.conversationId,
-      Model: usedModel,
-      'Spawned at': spawnedAt,
-      ...(spawnerId ? { Spawner: spawnerId } : {}),
-    });
-  }
+  const spawnerId = process.env['ANTIGRAVITY_CONVERSATION_ID'] ?? '';
+  store.updateTicketRuntime(ticket.id, {
+    branch: wt.branch,
+    worktree: wt.path,
+    conversationId: created.conversationId,
+    model: usedModel,
+    spawnedAt,
+    ...(spawnerId ? { spawnerId } : {}),
+  });
   appendMetric(config.ticketsRoot, {
     ts: spawnedAt,
     event: 'spawn',

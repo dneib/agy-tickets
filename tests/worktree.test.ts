@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadProjectConfig } from '../src/config.ts';
 import { ensureTicketWorktree, mergeAndCleanupWorktree } from '../src/worktree.ts';
 
-test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', () => {
+test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-wt-'));
   try {
     const repoDir = join(tmp, 'repo');
@@ -24,7 +24,7 @@ test('ensureTicketWorktree creates and idempotently reuses isolated ticket workt
     execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
 
     const config = loadProjectConfig({ cwd: repoDir, worktreeDir: worktreesDir });
-    const first = ensureTicketWorktree(config, 'feat-T01-demo');
+    const first = await ensureTicketWorktree(config, 'feat-T01-demo');
     assert.equal(first.created, true);
     assert.equal(first.branch, 'ticket/feat-T01-demo');
     assert.equal(existsSync(join(first.path, '.git')), true);
@@ -35,7 +35,7 @@ test('ensureTicketWorktree creates and idempotently reuses isolated ticket workt
     }).trim();
     assert.equal(branch, 'ticket/feat-T01-demo');
 
-    const second = ensureTicketWorktree(config, 'feat-T01-demo');
+    const second = await ensureTicketWorktree(config, 'feat-T01-demo');
     assert.equal(second.created, false);
     assert.equal(second.path, first.path);
 
@@ -48,12 +48,18 @@ test('ensureTicketWorktree creates and idempotently reuses isolated ticket workt
     });
 
     writeFileSync(join(repoDir, 'README.md'), '# Uncommitted host edit\n');
-    const dirtyHostRes = mergeAndCleanupWorktree(config, 'feat-T01-demo');
+    const dirtyHostRes = await mergeAndCleanupWorktree(config, 'feat-T01-demo');
     assert.equal(dirtyHostRes.ok, false);
     if (!dirtyHostRes.ok) {
       assert.match(dirtyHostRes.error, /Base repository has uncommitted changes/);
     }
     assert.equal(existsSync(join(first.path, '.git')), true);
+
+    // worktreeSetupCommand runs inside newly created worktrees
+    config.worktreeSetupCommand = 'printf setup-done > .setup-ok';
+    const setupWt = await ensureTicketWorktree(config, 'feat-T02-setup');
+    assert.equal(setupWt.created, true);
+    assert.equal(existsSync(join(setupWt.path, '.setup-ok')), true);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

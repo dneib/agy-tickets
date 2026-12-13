@@ -119,7 +119,7 @@ export class WorkflowStateService {
     };
   }
 
-  review(id: string): WorktreeReview {
+  review(id: string): Promise<WorktreeReview> {
     if (!id || !SAFE_ID_RE.test(id)) {
       throw new ServiceError(400, 'Invalid ticket id');
     }
@@ -133,6 +133,9 @@ export class WorkflowStateService {
       throw new ServiceError(404, 'Ticket file not found');
     }
     updateTicketEditableFields(ticketPath, patch);
+    if (patch.model !== undefined) {
+      this.context.store.updateTicketRuntime(id, { model: patch.model.trim() });
+    }
     this.context.logger.log('ticket.update', { ticket: id });
     const snapshot = await this.context.buildSnapshot(false);
     void this.context.broadcast();
@@ -150,6 +153,10 @@ export class WorkflowStateService {
       changed = true;
     }
     if (changed) {
+      this.context.store.updateAutomationState({
+        autoSpawn: this.context.getAutoSpawn(),
+        model: this.context.getSelectedModel(),
+      });
       this.context.logger.log('config.update', {
         autoSpawn: this.context.getAutoSpawn(),
         model: this.context.getSelectedModel(),

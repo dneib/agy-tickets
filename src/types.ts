@@ -48,7 +48,7 @@ export interface HandoffEvent {
   spawnerId: string;
   commit: string;
   summary: string;
-  reason: 'handoff' | 'blocked' | 'claim';
+  reason: 'handoff' | 'blocked' | 'claim' | 'stale';
   ts: string;
 }
 
@@ -144,4 +144,31 @@ export interface MetricsSummary {
   totalCompleted: number;
   avgCycleMs: number;
   byModel: Record<string, { spawns: number; completed: number; avgCycleMs: number }>;
+}
+
+export interface TicketRuntimeState {
+  branch?: string;
+  worktree?: string;
+  conversationId?: string;
+  spawnerId?: string;
+  spawnedAt?: string;
+  handoff?: string;
+  implementedIn?: string;
+  model?: string;
+  staleAlertedAt?: string;
+}
+
+export interface PersistedRuntimeState {
+  automation?: {
+    autoSpawn?: boolean;
+    model?: string;
+  };
+  tickets: Record<string, TicketRuntimeState>;
+}
+
+export interface ServerDiscoveryInfo {
+  pid: number;
+  port: number;
+  url: string;
+  startedAt: string;
 }

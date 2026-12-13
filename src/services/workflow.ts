@@ -1,3 +1,4 @@
+import { sendConversationMessage } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { ServiceError } from '../errors.ts';
 import type { HandoffBus } from '../http/handoff-bus.ts';
@@ -13,6 +14,7 @@ import {
   type ProjectConfig,
   type SpawnResult,
   type TicketStatus,
+  type TicketSummary,
   type WorktreeReview,
 } from '../types.ts';
 import type { AgentTracker } from './agent-tracker.ts';
@@ -239,7 +241,7 @@ export class WorkflowService {
     return { ...snapshot, spawned };
   }
 
-  review(id: string): WorktreeReview {
+  review(id: string): Promise<WorktreeReview> {
     return this.stateService.review(id);
   }
 
@@ -273,5 +275,50 @@ export class WorkflowService {
 
   readSpec(specPath: string): string {
     return this.stateService.readSpec(specPath);
+  }
+
+  async sendFollowup(id: string, message: string): Promise<{ ok: true; conversationId: string }> {
+    if (!id || !SAFE_ID_RE.test(id)) {
+      throw new ServiceError(400, 'Invalid ticket id');
+    }
+    const text = message.trim();
+    if (!text) {
+      throw new ServiceError(400, 'Message required');
+    }
+    const ticket = this.store.scan().tickets.find((item) => item.id === id);
+    if (!ticket) {
+      throw new ServiceError(404, 'Ticket not found');
+    }
+    if (!ticket.conversationId) {
+      throw new ServiceError(409, 'Ticket has no active agent conversation');
+    }
+    const ag = this.currentAgConfig();
+    if (!ag) {
+      throw new ServiceError(503, 'Antigravity ConversationService env is not configured');
+    }
+    const sent = await sendConversationMessage(ag, ticket.conversationId, text);
+    if (!sent.ok) {
+      throw new ServiceError(502, sent.error);
+    }
+    this.logger.log('agent.followup', { ticket: id, conversation: ticket.conversationId });
+    return { ok: true, conversationId: ticket.conversationId };
+  }
+
+  notifyStaleAgent(ticket: TicketSummary, idleMinutes: number): void {
+    const existing = this.store.readRuntimeState().tickets[ticket.id];
+    if (existing?.staleAlertedAt) return;
+    const now = new Date().toISOString();
+    this.store.updateTicketRuntime(ticket.id, { staleAlertedAt: now });
+    this.emitHandoff({
+      ticketId: ticket.id,
+      branch: ticket.branch,
+      worktree: ticket.worktree,
+      conversationId: ticket.conversationId,
+      spawnerId: ticket.spawnerId,
+      commit: ticket.implementedIn,
+      summary: `Agent has been idle for ${idleMinutes}m without calling /api/handoff`,
+      reason: 'stale',
+      ts: now,
+    });
   }
 }
