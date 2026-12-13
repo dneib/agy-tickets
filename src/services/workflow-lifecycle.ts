@@ -1,0 +1,159 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { archiveConversation } from '../antigravity.ts';
+import { ServiceError } from '../errors.ts';
+import { appendMetric } from '../metrics.ts';
+import { upsertTicketFields } from '../markdown.ts';
+import type { DashboardSnapshot, HandoffEvent } from '../types.ts';
+import { inspectTicketWorktree, mergeAndCleanupWorktree } from '../worktree.ts';
+import type { HandoffInput, WorkflowContext } from './workflow.types.ts';
+import { computeDurationMs, requireTicket } from './workflow.util.ts';
+
+export class WorkflowLifecycleService {
+  private readonly context: WorkflowContext;
+
+  constructor(context: WorkflowContext) {
+    this.context = context;
+  }
+
+  async merge(
+    id: string,
+    shouldArchive = true,
+  ): Promise<
+    DashboardSnapshot & {
+      merged: { ok: true; commit: string; baseBranch: string; warning?: string };
+      pruned: string[];
+    }
+  > {
+    const ticket = requireTicket(this.context.store, id);
+    const merged = mergeAndCleanupWorktree(this.context.config, id);
+    if (!merged.ok) {
+      throw new ServiceError(409, merged.error);
+    }
+    const ag = this.context.currentAgConfig();
+    if (shouldArchive && ticket.conversationId && ag) {
+      await archiveConversation(ag, ticket.conversationId);
+    }
+    const ticketPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+    if (existsSync(ticketPath)) {
+      upsertTicketFields(ticketPath, {
+        'Implemented in': merged.commit,
+        Handoff: 'merged',
+      });
+    }
+    this.context.knownInProgress.delete(ticket.id);
+    if (ticket.status !== 'done') {
+      this.context.store.move(ticket.id, 'done', false);
+    }
+    const pruned = this.context.store.pruneCompleted();
+    const durationMs = computeDurationMs(ticket.spawnedAt);
+    appendMetric(this.context.config.ticketsRoot, {
+      ts: new Date().toISOString(),
+      event: 'merge',
+      ticketId: ticket.id,
+      model: ticket.model || undefined,
+      commit: merged.commit,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+    });
+    this.context.logger.log('ticket.merge', {
+      ticket: id,
+      commit: merged.commit,
+      pruned: pruned.length,
+    });
+    if (merged.warning) {
+      this.context.logger.log('ticket.merge.warning', { ticket: id, warning: merged.warning });
+    }
+    const snapshot = await this.context.buildSnapshot(false);
+    void this.context.broadcast();
+    return { ...snapshot, merged, pruned };
+  }
+
+  async handoff(
+    input: HandoffInput,
+  ): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
+    const ticket = requireTicket(this.context.store, input.id);
+    if (input.status === 'ready' && ticket.worktree && !input.force) {
+      const review = inspectTicketWorktree(this.context.config, ticket.id);
+      if (review.exists && (!review.clean || review.aheadCount === 0)) {
+        const reason = !review.clean
+          ? `Worktree has ${review.dirtyFiles.length} uncommitted change(s) — commit first or pass force`
+          : `Branch ${review.branch} has no commits ahead of ${review.baseBranch} — commit first or pass force`;
+        throw new ServiceError(409, reason);
+      }
+    }
+    const currentPath = join(
+      this.context.config.ticketsRoot,
+      ticket.status,
+      `${ticket.id}.md`,
+    );
+    if (existsSync(currentPath)) {
+      upsertTicketFields(currentPath, {
+        ...(input.status === 'ready' && input.commit ? { 'Implemented in': input.commit } : {}),
+        Handoff: input.status,
+      });
+    }
+    if (input.status === 'ready' && ticket.status !== 'done') {
+      this.context.knownInProgress.delete(ticket.id);
+      this.context.store.move(ticket.id, 'done', true);
+    }
+    const durationMs = computeDurationMs(ticket.spawnedAt);
+    appendMetric(this.context.config.ticketsRoot, {
+      ts: new Date().toISOString(),
+      event: input.status === 'blocked' ? 'blocked' : 'handoff',
+      ticketId: ticket.id,
+      model: ticket.model || undefined,
+      commit: input.commit || ticket.implementedIn || undefined,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+    });
+    const handoff: HandoffEvent = {
+      ticketId: ticket.id,
+      branch: ticket.branch,
+      worktree: ticket.worktree,
+      conversationId: ticket.conversationId,
+      spawnerId: ticket.spawnerId,
+      commit: input.commit || ticket.implementedIn,
+      summary:
+        input.summary ||
+        (input.status === 'blocked'
+          ? 'Agent reported a blocker'
+          : 'Ready for spawner review and merge'),
+      reason: input.status === 'blocked' ? 'blocked' : 'handoff',
+      ts: new Date().toISOString(),
+    };
+    this.context.emitHandoff(handoff);
+    const snapshot = await this.context.buildSnapshot(false);
+    void this.context.broadcast();
+    return { ...snapshot, handoff };
+  }
+
+  async finalize(
+    id: string,
+    shouldArchive = true,
+  ): Promise<DashboardSnapshot & { pruned: string[] }> {
+    const ticket = requireTicket(this.context.store, id);
+    const ag = this.context.currentAgConfig();
+    if (shouldArchive && ticket.conversationId && ag) {
+      await archiveConversation(ag, ticket.conversationId);
+    }
+    const ticketPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
+    if (existsSync(ticketPath)) {
+      upsertTicketFields(ticketPath, { Handoff: 'merged' });
+    }
+    if (ticket.status !== 'done') {
+      this.context.store.move(ticket.id, 'done', false);
+    }
+    const pruned = this.context.store.pruneCompleted();
+    const durationMs = computeDurationMs(ticket.spawnedAt);
+    appendMetric(this.context.config.ticketsRoot, {
+      ts: new Date().toISOString(),
+      event: 'finalize',
+      ticketId: ticket.id,
+      model: ticket.model || undefined,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+    });
+    this.context.logger.log('ticket.finalize', { ticket: id, pruned: pruned.length });
+    const snapshot = await this.context.buildSnapshot(false);
+    void this.context.broadcast();
+    return { ...snapshot, pruned };
+  }
+}
