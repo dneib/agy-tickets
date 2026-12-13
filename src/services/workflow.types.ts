@@ -60,4 +60,3 @@ export interface WorkflowConfigPatch {
   autoSpawn?: boolean;
   model?: string;
 }
-
