@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import {
+  lstatSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { initHostProject } from '../src/cli.ts';
+
+const execFileAsync = promisify(execFile);
+const repoCwd = resolve(import.meta.dirname, '..');
+
+test('initHostProject links spec-review and preserves a host override', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-init-'));
+  try {
+    const linkedRepo = join(tmp, 'linked');
+    mkdirSync(linkedRepo, { recursive: true });
+    initHostProject(
+      linkedRepo,
+      join(linkedRepo, 'docs', 'tickets'),
+      join(linkedRepo, 'docs', 'specs'),
+    );
+    const linkedSkill = join(linkedRepo, '.agents', 'skills', 'spec-review');
+    assert.equal(lstatSync(linkedSkill).isSymbolicLink(), true);
+
+    const overrideRepo = join(tmp, 'override');
+    const overrideSkill = join(overrideRepo, '.agents', 'skills', 'spec-review');
+    mkdirSync(overrideSkill, { recursive: true });
+    writeFileSync(join(overrideSkill, 'SKILL.md'), '# Host override\n');
+    initHostProject(
+      overrideRepo,
+      join(overrideRepo, 'docs', 'tickets'),
+      join(overrideRepo, 'docs', 'specs'),
+    );
+    assert.equal(lstatSync(overrideSkill).isSymbolicLink(), false);
+    assert.equal(readFileSync(join(overrideSkill, 'SKILL.md'), 'utf8'), '# Host override\n');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('--review-spec fails cleanly when the spec file does not exist', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-missing-'));
+  try {
+    await assert.rejects(
+      execFileAsync(
+        'node',
+        ['src/cli.ts', '--review-spec', 'docs/specs/missing.md'],
+        { cwd: repoCwd, encoding: 'utf8', env: { ...process.env, PWD: tmp } },
+      ),
+      (error: unknown) => {
+        const err = error as { code?: number; stderr?: string };
+        assert.equal(err.code, 1);
+        assert.match(err.stderr ?? '', /SPEC_REVIEW_ERROR spec file not found:/);
+        return true;
+      },
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('--review-spec derives paths, builds a read-only prompt, and formats JSON/plain output', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-review-'));
+  const requests: { body: Record<string, unknown>; url?: string }[] = [];
+  const mockAg = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      requests.push({
+        url: req.url,
+        body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ conversation: { id: `conv-${requests.length}` } }));
+    });
+  });
+  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+
+  try {
+    const repoDir = join(tmp, 'repo');
+    mkdirSync(join(repoDir, 'docs', 'specs'), { recursive: true });
+    const specPath = join(repoDir, 'docs', 'specs', 'foo.md');
+    const reviewPath = join(repoDir, 'docs', 'specs', 'foo.review.md');
+    writeFileSync(specPath, '# Foo\n');
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const agAddr = mockAg.address();
+    assert.ok(typeof agAddr === 'object' && agAddr);
+    const env = {
+      ...process.env,
+      ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${agAddr.port}`,
+      ANTIGRAVITY_CSRF_TOKEN: 'csrf',
+      ANTIGRAVITY_PROJECT_ID: 'project',
+    };
+
+    const { stdout: plainOut } = await execFileAsync(
+      'node',
+      [
+        join(repoCwd, 'src', 'cli.ts'),
+        '--review-spec',
+        'docs/specs/foo.md',
+        '--model',
+        'gemini-test',
+      ],
+      { cwd: repoDir, encoding: 'utf8', env },
+    );
+    assert.match(plainOut, /SPEC_REVIEW_SPAWNED conversation=conv-1/);
+    assert.match(plainOut, new RegExp(`out=${reviewPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+
+    const { stdout: jsonOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--review-spec', 'docs/specs/foo.md', '--json'],
+      { cwd: repoDir, encoding: 'utf8', env },
+    );
+    assert.deepEqual(JSON.parse(jsonOut), {
+      conversationId: 'conv-2',
+      specPath,
+      reviewPath,
+    });
+
+    assert.equal(requests.length, 2);
+    const request = requests[0];
+    assert.equal(request.url, '/product.v1.ConversationService/CreateConversation');
+    assert.equal(request.body['model'], 'gemini-test');
+    assert.deepEqual(request.body['tags'], ['spec-review']);
+    const prompt = (request.body['prompt'] as { text: string }[])[0].text;
+    assert.match(prompt, /Follow \.agents\/skills\/spec-review\/SKILL\.md/);
+    assert.match(prompt, /read-only/);
+    assert.ok(prompt.includes(specPath));
+    assert.ok(prompt.includes(reviewPath));
+    assert.match(prompt, /Do not edit application code or overwrite the spec/);
+  } finally {
+    await new Promise<void>((resolvePromise) => mockAg.close(() => resolvePromise()));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
