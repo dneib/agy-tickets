@@ -61,6 +61,20 @@ export function parseCliArgs(argv: string[]): CliArgs {
     noArchive: false,
   };
 
+  const requireValue = (flag: string, value: string | undefined): string => {
+    if (!value || value.startsWith('--')) {
+      throw new Error(`Missing value for ${flag}\n${CLI_USAGE}`);
+    }
+    return value;
+  };
+  const requirePositiveNumber = (flag: string, value: string | undefined): number => {
+    const parsed = Number(requireValue(flag, value));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      throw new Error(`Invalid numeric value for ${flag}: ${value}\n${CLI_USAGE}`);
+    }
+    return parsed;
+  };
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = argv[i + 1];
@@ -123,55 +137,67 @@ export function parseCliArgs(argv: string[]): CliArgs {
         args.noArchive = true;
         break;
       case '--port':
-        if (next) args.port = Number(argv[++i]);
+        args.port = requirePositiveNumber('--port', next);
+        i++;
         break;
       case '--timeout':
-        if (next) args.timeout = Number(argv[++i]);
+        args.timeout = requirePositiveNumber('--timeout', next);
+        i++;
         break;
       case '--max-concurrency':
-        if (next) args.maxConcurrency = Number(argv[++i]);
+        args.maxConcurrency = requirePositiveNumber('--max-concurrency', next);
+        i++;
         break;
-      case '--ignore':
-        if (next) {
-          const value = argv[++i];
-          if (!value) break;
-          args.ignore.push(
-            ...value
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean),
-          );
-        }
+      case '--ignore': {
+        const value = requireValue('--ignore', next);
+        i++;
+        args.ignore.push(
+          ...value
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        );
         break;
+      }
       case '--model':
-        if (next) args.model = argv[++i];
+        args.model = requireValue('--model', next);
+        i++;
         break;
       case '--worktree-dir':
-        if (next) args.worktreeDir = argv[++i];
+        args.worktreeDir = requireValue('--worktree-dir', next);
+        i++;
         break;
       case '--root':
-        if (next) args.root = argv[++i];
+        args.root = requireValue('--root', next);
+        i++;
         break;
       case '--handoff':
-        if (next) args.handoffId = argv[++i];
+        args.handoffId = requireValue('--handoff', next);
+        i++;
         break;
       case '--finalize':
-        if (next) args.finalizeId = argv[++i];
+        args.finalizeId = requireValue('--finalize', next);
+        i++;
         break;
       case '--review':
-        if (next) args.reviewId = argv[++i];
+        args.reviewId = requireValue('--review', next);
+        i++;
         break;
       case '--merge':
-        if (next) args.mergeId = argv[++i];
+        args.mergeId = requireValue('--merge', next);
+        i++;
         break;
       case '--commit':
-        if (next) args.commit = argv[++i];
+        args.commit = requireValue('--commit', next);
+        i++;
         break;
       case '--summary':
-        if (next) args.summary = argv[++i];
+        args.summary = requireValue('--summary', next);
+        i++;
         break;
       case '--review-spec':
-        if (next) args.reviewSpecPath = argv[++i];
+        args.reviewSpecPath = requireValue('--review-spec', next);
+        i++;
         break;
     }
   }

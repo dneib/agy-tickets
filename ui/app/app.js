@@ -346,8 +346,11 @@ const palette = createCommandPalette({
             { label: 'Action: Toggle Auto-spawn', hint: 'Automation', run: () => void toggleAutoSpawn() },
             { label: 'Action: Spawn Ready Wave', hint: 'Worktrees', run: () => void spawnWave() },
             { label: 'Action: Prune Completed', hint: 'Cleanup', run: () => void pruneDoneTickets() },
-            { label: 'Action: Toggle Live Logs', hint: 'O', run: () => setLogsOpen(!logsOpen) },
-            { label: 'View: Board / List / Backlog / Graph', hint: 'B / L / G / D', run: () => viewGraphBtn.click() },
+            { label: 'Action: Toggle Live Logs', hint: 'Logs', run: () => setLogsOpen(!logsOpen) },
+            { label: 'View: Board', hint: 'Kanban', run: () => setViewMode('board') },
+            { label: 'View: List', hint: 'Grouped', run: () => setViewMode('list') },
+            { label: 'View: Backlog', hint: 'Queue', run: () => setViewMode('backlog') },
+            { label: 'View: Graph', hint: 'Dependencies', run: () => setViewMode('graph') },
         ];
         const ticketItems = latest
             ? latest.tickets.map((t) => ({
@@ -364,6 +367,21 @@ const palette = createCommandPalette({
             .filter((item) => !q || item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q))
             .slice(0, 14);
     },
+});
+document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (palette.isOpen())
+            palette.close();
+        else
+            palette.open();
+    }
+    else if (e.key === 'Escape' && selectedTicketId && !palette.isOpen()) {
+        selectedTicketId = null;
+        editingTicketId = null;
+        if (latest)
+            render(latest);
+    }
 });
 function setViewMode(mode) {
     viewMode = mode;
@@ -436,6 +454,13 @@ connectEvents({
     onLog: (entry) => {
         appendLogEntry(entry, true);
         maybeNotify(entry);
+        if (entry.event === 'agent.handoff' || entry.event === 'fs.change') {
+            const ticketId = entry.fields['ticket'];
+            if (typeof ticketId === 'string')
+                reviewCache.delete(ticketId);
+            else
+                reviewCache.clear();
+        }
         if (entry.event === 'agent.handoff' || entry.event === 'ticket.merge' || entry.event === 'ticket.finalize') {
             void refreshMetrics();
         }
