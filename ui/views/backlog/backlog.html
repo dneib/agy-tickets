@@ -1,0 +1,22 @@
+<template id="backlog-view">
+  <div class="list-wrap"></div>
+</template>
+
+<template id="backlog-row">
+  <div role="button" tabindex="0" class="list-row">
+    <span class="backlog-status-icon"></span>
+    <span class="row-key"></span>
+    <span class="row-title"></span>
+    <span class="row-hide-sm backlog-spec"></span>
+    <span class="row-hide-sm updated-label"></span>
+    <button type="button" class="promote-btn" data-promote-id="">→ Todo</button>
+  </div>
+</template>
+
+<template id="backlog-empty">
+  <div class="empty-board">
+    <strong>Backlog is empty</strong>
+    Add items above or place markdown files in <code>docs/tickets/backlog/</code>.
+    Promote items to <code>Todo</code> when ready to work on them.
+  </div>
+</template>
