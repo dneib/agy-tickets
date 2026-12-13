@@ -34,6 +34,26 @@ export function createCommandPalette({ dialogEl, inputEl, listEl, getItems }) {
         cmdIndex = 0;
         render();
     });
+    inputEl.addEventListener('keydown', (e) => {
+        if (!cmdResults.length)
+            return;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            cmdIndex = (cmdIndex + 1) % cmdResults.length;
+            render();
+        }
+        else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            cmdIndex = (cmdIndex - 1 + cmdResults.length) % cmdResults.length;
+            render();
+        }
+        else if (e.key === 'Enter') {
+            e.preventDefault();
+            const chosen = cmdResults[cmdIndex];
+            dialogEl.close();
+            chosen?.run();
+        }
+    });
     dialogEl.addEventListener('click', (e) => {
         if (e.target === dialogEl)
             dialogEl.close();

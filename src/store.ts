@@ -50,7 +50,7 @@ export function findPrunableTickets(
     if (options.skipActiveWorktrees && item.worktree && item.handoff !== 'merged') {
       return false;
     }
-    return item.spec ? !openSpecs.has(item.spec) : !referencedByOpen.has(item.id);
+    return (!item.spec || !openSpecs.has(item.spec)) && !referencedByOpen.has(item.id);
   });
 }
 

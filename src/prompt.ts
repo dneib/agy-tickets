@@ -36,7 +36,8 @@ export function buildTicketPrompt(
     `- Do NOT move or delete ticket files under \`docs/tickets/\`, merge into master/main, or remove the worktree yourself — the dashboard and spawner own those transitions.`,
   );
   if (dashboardUrl) {
-    const cliPath = resolve(import.meta.dirname, 'cli.ts');
+    const tsCliPath = resolve(import.meta.dirname, 'cli.ts');
+    const cliPath = existsSync(tsCliPath) ? tsCliPath : resolve(import.meta.dirname, 'cli.js');
     let port = '4310';
     try {
       port = new URL(dashboardUrl).port || '4310';

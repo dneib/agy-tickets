@@ -45,7 +45,7 @@ export class WorkflowLifecycleService {
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
-    const pruned = this.context.store.pruneCompleted();
+    const pruned = this.context.store.pruneCompleted({ skipActiveWorktrees: true });
     const durationMs = computeDurationMs(ticket.spawnedAt);
     appendMetric(this.context.config.ticketsRoot, {
       ts: new Date().toISOString(),
@@ -142,7 +142,7 @@ export class WorkflowLifecycleService {
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
-    const pruned = this.context.store.pruneCompleted();
+    const pruned = this.context.store.pruneCompleted({ skipActiveWorktrees: true });
     const durationMs = computeDurationMs(ticket.spawnedAt);
     appendMetric(this.context.config.ticketsRoot, {
       ts: new Date().toISOString(),

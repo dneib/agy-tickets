@@ -86,6 +86,7 @@ export async function startDashboardServer(options: {
   );
 
   const routes = createDashboardRoutes({ workflow, config, sse, handoffBus, logger });
+  let actualPort = options.port ?? DEFAULT_PORT;
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -95,7 +96,7 @@ export async function startDashboardServer(options: {
       void Promise.resolve()
         .then(() => {
           if (method !== 'GET' && method !== 'HEAD') {
-            assertSafeOrigin(req);
+            assertSafeOrigin(req, actualPort);
           }
           return handler(req, res, url);
         })
@@ -127,8 +128,7 @@ export async function startDashboardServer(options: {
   });
 
   const address = server.address();
-  const actualPort =
-    typeof address === 'object' && address ? address.port : (options.port ?? DEFAULT_PORT);
+  actualPort = typeof address === 'object' && address ? address.port : actualPort;
   const actualUrl = `http://127.0.0.1:${actualPort}`;
   workflow.setDashboardUrl(actualUrl);
   logger.log('server.start', {

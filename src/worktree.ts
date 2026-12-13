@@ -162,6 +162,18 @@ export function mergeAndCleanupWorktree(
     return { ok: false, error: review.mergeError || 'Merge conflict detected' };
   }
 
+  const hostStatus = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
+    cwd: config.repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+  if (hostStatus) {
+    return {
+      ok: false,
+      error: 'Base repository has uncommitted changes — commit or stash before merging',
+    };
+  }
+
   let commit: string;
   try {
     execFileSync('git', ['merge', '--no-edit', review.branch], {
@@ -175,6 +187,11 @@ export function mergeAndCleanupWorktree(
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
   } catch (err) {
+    try {
+      execFileSync('git', ['merge', '--abort'], { cwd: config.repoRoot, stdio: 'ignore' });
+    } catch {
+      // Ignore when no merge state was created
+    }
     const stderr = (err as { stderr?: Buffer | string }).stderr;
     return {
       ok: false,

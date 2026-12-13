@@ -146,8 +146,12 @@ function applyUpsertFields(lines: string[], fields: Record<string, string | unde
   for (const [label, value] of Object.entries(fields)) {
     if (value === undefined) continue;
     const prefix = `- **${label}:**`;
-    const formatted = `${prefix} \`${value}\``;
     const existingIndex = lines.findIndex((line) => line.trimStart().startsWith(prefix));
+    if (value === '') {
+      if (existingIndex !== -1) lines.splice(existingIndex, 1);
+      continue;
+    }
+    const formatted = `${prefix} \`${value}\``;
     if (existingIndex !== -1) {
       const existing = lines[existingIndex];
       if (existing !== undefined) lines[existingIndex] = formatted;

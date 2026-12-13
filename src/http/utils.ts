@@ -13,7 +13,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 /** Rejects browser cross-origin / cross-site requests to state-changing endpoints. */
-export function assertSafeOrigin(req: IncomingMessage): void {
+export function assertSafeOrigin(req: IncomingMessage, expectedPort?: number): void {
   if (req.headers['sec-fetch-site'] === 'cross-site') {
     throw new ServiceError(403, 'Cross-site request blocked');
   }
@@ -31,6 +31,9 @@ export function assertSafeOrigin(req: IncomingMessage): void {
     parsed.hostname !== '[::1]'
   ) {
     throw new ServiceError(403, 'Forbidden origin');
+  }
+  if (expectedPort !== undefined && parsed.port !== String(expectedPort)) {
+    throw new ServiceError(403, 'Cross-port origin blocked');
   }
 }
 

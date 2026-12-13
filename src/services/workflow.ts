@@ -152,7 +152,22 @@ export class WorkflowService {
     for (const ticket of currentInProgress) {
       if (this.knownInProgress.has(ticket.id)) continue;
       this.knownInProgress.add(ticket.id);
-      if (!this.autoSpawn) {
+      if (this.autoSpawn) {
+        if (!ticket.conversationId && !this.inFlightSpawns.has(ticket.id)) {
+          this.inFlightSpawns.add(ticket.id);
+          void spawnTicketAgent({
+            config: this.config,
+            store: this.store,
+            ticketId: ticket.id,
+            dashboardUrl: this.dashboardUrl,
+            antigravity: this.currentAgConfig(),
+            logger: this.logger,
+          }).finally(() => {
+            this.inFlightSpawns.delete(ticket.id);
+            void this.broadcast();
+          });
+        }
+      } else {
         this.emitHandoff({
           ticketId: ticket.id,
           branch: ticket.branch,
