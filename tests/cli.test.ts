@@ -143,3 +143,79 @@ test('--review-spec derives paths, builds a read-only prompt, and formats JSON/p
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('--review-spec reports an exhausted mocked Antigravity quota without a live session', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-quota-'));
+  const mockAg = createServer((_req, res) => {
+    res.writeHead(429, { 'Content-Type': 'text/plain' });
+    res.end('RESOURCE_EXHAUSTED: quota exceeded');
+  });
+  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+
+  try {
+    const repoDir = join(tmp, 'repo');
+    mkdirSync(join(repoDir, 'docs', 'specs'), { recursive: true });
+    writeFileSync(join(repoDir, 'docs', 'specs', 'foo.md'), '# Foo\n');
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const agAddr = mockAg.address();
+    assert.ok(typeof agAddr === 'object' && agAddr);
+    await assert.rejects(
+      execFileAsync(
+        'node',
+        [join(repoCwd, 'src', 'cli.ts'), '--review-spec', 'docs/specs/foo.md'],
+        {
+          cwd: repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${agAddr.port}`,
+            ANTIGRAVITY_CSRF_TOKEN: 'csrf',
+          },
+        },
+      ),
+      (error: unknown) => {
+        const err = error as { code?: number; stderr?: string };
+        assert.equal(err.code, 1);
+        assert.match(
+          err.stderr ?? '',
+          /SPEC_REVIEW_ERROR CreateConversation HTTP 429: RESOURCE_EXHAUSTED/,
+        );
+        return true;
+      },
+    );
+  } finally {
+    await new Promise<void>((resolvePromise) => mockAg.close(() => resolvePromise()));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('--review-spec reports missing Antigravity credentials without contacting a backend', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-no-credentials-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    mkdirSync(join(repoDir, 'docs', 'specs'), { recursive: true });
+    writeFileSync(join(repoDir, 'docs', 'specs', 'foo.md'), '# Foo\n');
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const env = { ...process.env };
+    delete env['ANTIGRAVITY_LS_ADDRESS'];
+    delete env['ANTIGRAVITY_CSRF_TOKEN'];
+    delete env['ANTIGRAVITY_PROJECT_ID'];
+    await assert.rejects(
+      execFileAsync(
+        'node',
+        [join(repoCwd, 'src', 'cli.ts'), '--review-spec', 'docs/specs/foo.md'],
+        { cwd: repoDir, encoding: 'utf8', env },
+      ),
+      (error: unknown) => {
+        const err = error as { code?: number; stderr?: string };
+        assert.equal(err.code, 1);
+        assert.match(err.stderr ?? '', /SPEC_REVIEW_ERROR Antigravity credentials unavailable/);
+        return true;
+      },
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -13,7 +13,55 @@ import { createLogger } from '../src/logger.ts';
 import { startDashboardServer } from '../src/server.ts';
 import type { DashboardSnapshot, HandoffEvent, LogEntry } from '../src/types.ts';
 
-test('server serves static UI, live logs, worktree protection, handoff loop, and finalize', async () => {
+test('server reports an unavailable Antigravity backend cleanly when moving a ticket', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-offline-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    const ticketsRoot = join(repoDir, 'docs', 'tickets');
+    mkdirSync(join(ticketsRoot, 'todo'), { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Demo\n');
+    execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'offline-T01-test.md'),
+      '# Offline — T01: Test\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
+
+    const handle = await startDashboardServer({
+      ticketsRoot,
+      repoRoot: repoDir,
+      worktreeRoot: worktreesDir,
+      port: 0,
+      autoSpawn: true,
+      antigravity: null,
+    });
+    try {
+      const moveRes = await fetch(`${handle.url}/api/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'offline-T01-test', to: 'in-progress' }),
+      });
+      assert.equal(moveRes.status, 200);
+      const moveSnap = (await moveRes.json()) as DashboardSnapshot & {
+        spawn?: { ok: boolean; error?: string };
+      };
+      assert.equal(moveSnap.automation.antigravityReady, false);
+      assert.equal(moveSnap.spawn?.ok, false);
+      assert.match(moveSnap.spawn?.error ?? '', /ConversationService env/);
+      assert.equal(existsSync(join(ticketsRoot, 'in-progress', 'offline-T01-test.md')), true);
+      assert.equal(existsSync(join(worktreesDir, 'offline-T01-test', '.git')), false);
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+test('server serves static UI, live logs, worktree protection, offline isolated spawn, handoff loop, and finalize', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-'));
   let mockRunState = 'RUN_STATE_RUNNING';
   const agCalls: { path: string; body: Record<string, unknown> }[] = [];
@@ -66,6 +114,7 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
         cb();
       },
     });
+
     const agAddr = mockAg.address();
     assert.ok(typeof agAddr === 'object' && agAddr);
 
@@ -109,11 +158,22 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       });
       assert.equal(moveRes.status, 200);
       const moveSnap = (await moveRes.json()) as DashboardSnapshot & {
-        spawn?: { ok: boolean; conversationId?: string; branch?: string };
+        spawn?: { ok: boolean; conversationId?: string; branch?: string; worktree?: string };
       };
       assert.equal(moveSnap.spawn?.ok, true);
       assert.equal(moveSnap.spawn?.conversationId, 'conv-abc-999');
+      assert.equal(moveSnap.spawn?.branch, 'ticket/feat-T01-test');
+      assert.equal(moveSnap.spawn?.worktree, join(worktreesDir, 'feat-T01-test'));
       assert.equal(existsSync(join(worktreesDir, 'feat-T01-test', '.git')), true);
+      const createCall = agCalls.find((call) => call.path.endsWith('/CreateConversation'));
+      assert.ok(createCall);
+      assert.equal(createCall.body['projectId'], 'proj-42');
+      assert.equal(createCall.body['model'], 'gemini-4-hydrogen-medium');
+      assert.deepEqual(createCall.body['tags'], ['ticket', 'feat-T01-test']);
+      const prompt = (createCall.body['prompt'] as { text: string }[])[0]?.text;
+      assert.match(prompt ?? '', /Work exclusively inside git worktree/);
+      assert.ok(prompt?.includes(join(worktreesDir, 'feat-T01-test')));
+      assert.ok(prompt?.includes('ticket/feat-T01-test'));
 
       // Moving worktree-backed ticket to done while agent is running warns and keeps it in done/
       const earlyDoneRes = await fetch(`${handle.url}/api/move`, {
