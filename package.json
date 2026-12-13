@@ -3,14 +3,39 @@
   "version": "0.1.0",
   "description": "Lightweight zero-dependency Kanban ticket board, local backlog, git worktree auto-spawner, and reactive watcher for Antigravity projects.",
   "license": "MIT",
+  "author": "Daniel Neib <d.neib13@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dneib/agy-tickets.git"
+  },
+  "homepage": "https://github.com/dneib/agy-tickets#readme",
+  "bugs": {
+    "url": "https://github.com/dneib/agy-tickets/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "kanban",
+    "tickets",
+    "git-worktree",
+    "mcp"
+  ],
   "type": "module",
   "bin": {
     "agy-tickets": "./src/cli.ts"
   },
   "scripts": {
     "start": "node src/cli.ts",
+    "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts"
   },
+  "files": [
+    "src",
+    "skills",
+    "ui",
+    "AGENTS.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "engines": {
     "node": ">=22.18.0"
   },
