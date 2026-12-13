@@ -78,3 +78,8 @@ The project uses TypeScript 7.0 as a development-only tool for strict typechecki
 npm install
 npx tsc --noEmit
 ```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). Adapted Matt Pocock
+skills are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

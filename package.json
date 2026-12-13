@@ -2,6 +2,7 @@
   "name": "agy-tickets",
   "version": "0.1.0",
   "description": "Lightweight zero-dependency Kanban ticket board, local backlog, git worktree auto-spawner, and reactive watcher for Antigravity projects.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "agy-tickets": "./src/cli.ts"
