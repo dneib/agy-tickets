@@ -1,6 +1,6 @@
 # agy-tickets
 
-Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs directly on Node `>= 22.18` with no `node_modules` and no build step.
+Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs directly on Node `>= 22.18` with no runtime `node_modules` and no build step.
 
 ## Features
 - **Local-first Kanban + Backlog (`docs/tickets/{backlog,todo,in-progress,done}`):** Folder is status; completed specs auto-prune from `done/` once every sibling ticket of that spec finishes (skipping active worktrees until merged).
@@ -13,7 +13,8 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
   - **Pre-handoff guard & merge review:** Rejects `ready` handoffs on dirty or zero-commit worktrees (HTTP `409`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, and merges/cleans up/archives in one step via `--merge`.
 - **Fresh-context spec review (`--review-spec`):** Spawns a single read-only Antigravity conversation to audit a spec and write `docs/specs/<slug>.review.md` before ticket slicing.
 - **Built-in stdio MCP server (`--mcp`):** Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket` over newline-delimited JSON-RPC 2.0.
-- **Zero-build UI:** `Board` (`B`), `List` (`L`), `Backlog` (`G`), SVG Dependency `Graph` (`D`), `Cmd/Ctrl+K` Command Palette, inline drawer editing, live SSE event logs (`O`), opt-in browser desktop notifications (`Alerts`), and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
+- **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`, `graph`) live in separate component folders with their own HTML, CSS, and JS files.
+- **Click-based dashboard controls:** Board, list, backlog, graph, command palette, inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
 ## Quickstart (Git Submodule)
 
@@ -68,5 +69,12 @@ Launch the dashboard daemon from an **Antigravity agent shell** so `ANTIGRAVITY_
 ## Tests
 
 ```bash
-node --test tests/*.test.ts
+npm test
+```
+
+The project uses TypeScript 7.0 as a development-only tool for strict typechecking. Runtime usage still requires no `node_modules` or build step:
+
+```bash
+npm install
+npx tsc --noEmit
 ```
