@@ -84,10 +84,12 @@ export async function handleMcpRequest(
   req: JsonRpcRequest,
   ctx: { config: ProjectConfig; port: number },
 ): Promise<Record<string, unknown> | null> {
-  const { id = null, method = '', params = {} } = req;
-  if (method === 'notifications/initialized' || id === undefined) {
+  const method = req.method ?? '';
+  if (req.id === undefined || method.startsWith('notifications/')) {
     return null;
   }
+  const id = req.id;
+  const params = req.params ?? {};
   if (method === 'initialize') {
     return {
       jsonrpc: '2.0',

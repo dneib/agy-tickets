@@ -22,7 +22,10 @@ export function summarizeMetrics(ticketsRoot: string): MetricsSummary {
   const lines = readFileSync(filePath, 'utf8')
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0);
-  const byModelRaw: Record<string, { spawns: number; completed: number; totalMs: number }> = {};
+  const byModelRaw: Record<
+    string,
+    { spawns: number; completed: number; totalMs: number; completedWithDuration: number }
+  > = {};
   let totalEvents = 0;
   let totalCompleted = 0;
   let totalMs = 0;
@@ -37,20 +40,22 @@ export function summarizeMetrics(ticketsRoot: string): MetricsSummary {
     }
     totalEvents++;
     const modelKey = rec.model || 'unknown';
-    const bucket = (byModelRaw[modelKey] ??= { spawns: 0, completed: 0, totalMs: 0 });
+    const bucket = (byModelRaw[modelKey] ??= {
+      spawns: 0,
+      completed: 0,
+      totalMs: 0,
+      completedWithDuration: 0,
+    });
     if (rec.event === 'spawn') {
       bucket.spawns++;
-    } else if (rec.event === 'handoff' || rec.event === 'merge' || rec.event === 'finalize') {
-      if (rec.event === 'handoff') {
-        bucket.completed++;
-        totalCompleted++;
-      }
+    } else if (rec.event === 'handoff') {
+      bucket.completed++;
+      totalCompleted++;
       if (typeof rec.durationMs === 'number' && rec.durationMs >= 0) {
         bucket.totalMs += rec.durationMs;
-        if (rec.event === 'handoff') {
-          totalMs += rec.durationMs;
-          completedWithDuration++;
-        }
+        bucket.completedWithDuration++;
+        totalMs += rec.durationMs;
+        completedWithDuration++;
       }
     }
   }
@@ -60,7 +65,8 @@ export function summarizeMetrics(ticketsRoot: string): MetricsSummary {
     byModel[model] = {
       spawns: data.spawns,
       completed: data.completed,
-      avgCycleMs: data.completed > 0 ? Math.round(data.totalMs / data.completed) : 0,
+      avgCycleMs:
+        data.completedWithDuration > 0 ? Math.round(data.totalMs / data.completedWithDuration) : 0,
     };
   }
   return {
