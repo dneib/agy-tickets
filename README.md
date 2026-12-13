@@ -11,6 +11,7 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
   - **Per-ticket `- **Model:**` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`) and tier aliases (`flash_lite`, `flash`, `pro`), with automatic fallback retries on quota/429 errors.
   - **Observational turn polling:** Polls `GetConversation` for `Agent: Working` / `Agent: Idle <N>m` badges without auto-completing on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running).
   - **Pre-handoff guard & merge review:** Rejects `ready` handoffs on dirty or zero-commit worktrees (HTTP `409`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, and merges/cleans up/archives in one step via `--merge`.
+- **Fresh-context spec review (`--review-spec`):** Spawns a single read-only Antigravity conversation to audit a spec and write `docs/specs/<slug>.review.md` before ticket slicing.
 - **Built-in stdio MCP server (`--mcp`):** Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, and `finalize_ticket` over newline-delimited JSON-RPC 2.0.
 - **Zero-build UI:** `Board` (`B`), `List` (`L`), `Backlog` (`G`), SVG Dependency `Graph` (`D`), `Cmd/Ctrl+K` Command Palette, inline drawer editing, live SSE event logs (`O`), opt-in browser desktop notifications (`Alerts`), and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
@@ -22,7 +23,7 @@ node tools/agy-tickets/src/cli.ts --init
 node tools/agy-tickets/src/cli.ts --doctor
 ```
 
-`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
+`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,spec-review,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
 
 ## Configuration (`agy-tickets.json`)
 
@@ -48,6 +49,7 @@ Place at the host repository root to customize paths, concurrency, fallback mode
 ```text
 agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor]
             [--metrics] [--mcp] [--open]
+            [--review-spec <path>]
             [--wait | --wait-handoff [--timeout <s>]]
             [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
             [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]
@@ -56,6 +58,8 @@ agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [
             [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]
 ```
+
+`--review-spec docs/specs/<slug>.md` starts a fresh read-only conversation using the `spec-review` skill and writes findings to `docs/specs/<slug>.review.md`. The target spec and referenced code files remain unchanged.
 
 ## Agent Usage
 

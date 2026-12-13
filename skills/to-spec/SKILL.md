@@ -42,3 +42,5 @@ Keep it brief, concrete, and structured around **test seams before implementatio
 
 ## 3. Hand Off
 Once saved, run `/to-tickets` to slice the spec into vertical tracer-bullet tickets under `docs/tickets/todo/` (or `docs/tickets/backlog/` for unscheduled items).
+
+For cross-layer or high-risk specs, optionally run `--review-spec docs/specs/<slug>.md` first for a fresh-context read-only audit.

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { get as httpGet } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createConversation } from './antigravity.ts';
 import { loadProjectConfig, resolveAntigravityConfig } from './config.ts';
 import { createLogger } from './logger.ts';
 import { startMcpServer } from './mcp.ts';
@@ -47,6 +48,7 @@ interface CliArgs {
   summary?: string;
   blocked: boolean;
   noArchive: boolean;
+  reviewSpecPath?: string;
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -81,6 +83,7 @@ function parseCliArgs(argv: string[]): CliArgs {
   let summary: string | undefined;
   let blocked = false;
   let noArchive = false;
+  let reviewSpecPath: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -121,6 +124,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     else if (arg === '--merge' && argv[i + 1]) mergeId = argv[++i];
     else if (arg === '--commit' && argv[i + 1]) commit = argv[++i];
     else if (arg === '--summary' && argv[i + 1]) summary = argv[++i];
+    else if (arg === '--review-spec' && argv[i + 1]) reviewSpecPath = argv[++i];
   }
   return {
     help,
@@ -154,10 +158,11 @@ function parseCliArgs(argv: string[]): CliArgs {
     summary,
     blocked,
     noArchive,
+    reviewSpecPath,
   };
 }
 
-function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: string): string[] {
+export function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: string): string[] {
   const actions: string[] = [];
   mkdirSync(specsRoot, { recursive: true });
   for (const status of STATUSES) {
@@ -181,7 +186,7 @@ function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: strin
   const hostSkillsDir = join(repoRoot, '.agents', 'skills');
   const moduleSkillsDir = resolve(import.meta.dirname, '..', 'skills');
   mkdirSync(hostSkillsDir, { recursive: true });
-  for (const skill of ['to-spec', 'to-tickets', 'implement-ticket', 'ticket-board']) {
+  for (const skill of ['to-spec', 'to-tickets', 'spec-review', 'implement-ticket', 'ticket-board']) {
     const target = join(hostSkillsDir, skill);
     if (existsSync(target)) {
       actions.push(`kept existing host skill .agents/skills/${skill}`);
@@ -200,7 +205,7 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]',
+      'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]',
     );
     return;
   }
@@ -375,6 +380,54 @@ async function main(): Promise<void> {
     worktreeDir: args.worktreeDir,
     model: args.model,
   });
+
+  if (args.reviewSpecPath) {
+    const specPath = resolve(config.repoRoot, args.reviewSpecPath);
+    if (!existsSync(specPath)) {
+      console.error(`SPEC_REVIEW_ERROR spec file not found: ${specPath}`);
+      process.exitCode = 1;
+      return;
+    }
+    const reviewPath = specPath.endsWith('.md')
+      ? `${specPath.slice(0, -3)}.review.md`
+      : `${specPath}.review.md`;
+    const agConfig = resolveAntigravityConfig(undefined, config.model);
+    if (!agConfig) {
+      console.error(
+        'SPEC_REVIEW_ERROR Antigravity credentials unavailable (set ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN)',
+      );
+      process.exitCode = 1;
+      return;
+    }
+    const created = await createConversation(agConfig, {
+      title: `Spec review: ${specPath}`,
+      tags: ['spec-review'],
+      model: args.model,
+      promptText:
+        `Follow .agents/skills/spec-review/SKILL.md for this repository. ` +
+        `Audit the target spec read-only at ${specPath}. ` +
+        `Read only the spec and codebase files it references. ` +
+        `Do not edit application code or overwrite the spec. ` +
+        `Write findings only to ${reviewPath}.`,
+    });
+    if (!created.ok) {
+      console.error(`SPEC_REVIEW_ERROR ${created.error}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (args.json) {
+      console.log(JSON.stringify({
+        conversationId: created.conversationId,
+        specPath,
+        reviewPath,
+      }, null, 2));
+    } else {
+      console.log(
+        `SPEC_REVIEW_SPAWNED conversation=${created.conversationId} out=${reviewPath}`,
+      );
+    }
+    return;
+  }
 
   if (args.mcp) {
     startMcpServer({ config, port: args.port });
