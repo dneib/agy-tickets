@@ -20,6 +20,7 @@ docs/tickets/
 ```
 
 ## Rules
+
 - **One ticket = one file:** Name scheduled files `docs/tickets/todo/<slug>-T<NN>-<short-kebab-title>.md` (zero-padded `T01`, `T02`, ...), or place unscheduled ideas/fixes in `docs/tickets/backlog/` (with `- **Spec:** none` if not yet spec'd).
 - **Folder IS status:** Never duplicate a mutable `Status:` line inside the markdown body; moving a ticket between `backlog/`, `todo/`, `in-progress/`, and `done/` (`mv`) is the single source of truth.
 - **Keep `done/` ephemeral per spec:** `done/` holds completed blocker tickets only while sibling tickets in the same `Spec:` remain open in `backlog/`, `todo/`, or `in-progress/`. Once the final ticket of a spec completes, remove its completed tickets (`rm` / `agy-tickets --prune`).
@@ -36,6 +37,7 @@ docs/tickets/
 - **Scope:** <files/modules + tests>
 
 ## Acceptance Criteria
+
 - <Concrete observable behavior>
 - Project quality gates / tests pass (`agy-tickets.json` `verifyCommand` if configured)
 ```

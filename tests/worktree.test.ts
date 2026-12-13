@@ -14,7 +14,10 @@ test('ensureTicketWorktree creates and idempotently reuses isolated ticket workt
     const worktreesDir = join(tmp, 'worktrees');
     mkdirSync(repoDir, { recursive: true });
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
     writeFileSync(join(repoDir, 'README.md'), '# Test\n');
     execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });

@@ -76,7 +76,9 @@ export async function startDashboardServer(options: {
     antigravityOverride: options.antigravity,
   });
 
-  const stopWatching = watchTicketFolders(config.ticketsRoot, (evt) => workflow.handleFsChange(evt));
+  const stopWatching = watchTicketFolders(config.ticketsRoot, (evt) =>
+    workflow.handleFsChange(evt),
+  );
   const stopPolling = tracker.startPolling(
     options.agentPollIntervalMs ?? DEFAULT_POLL_MS,
     () => workflow.currentAgConfig(),

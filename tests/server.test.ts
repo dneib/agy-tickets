@@ -21,7 +21,10 @@ test('server reports an unavailable Antigravity backend cleanly when moving a ti
     const ticketsRoot = join(repoDir, 'docs', 'tickets');
     mkdirSync(join(ticketsRoot, 'todo'), { recursive: true });
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
     writeFileSync(join(repoDir, 'README.md'), '# Demo\n');
     execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
@@ -81,14 +84,19 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       }
     });
   });
-  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+  await new Promise<void>((resolvePromise) =>
+    mockAg.listen(0, '127.0.0.1', () => resolvePromise()),
+  );
 
   try {
     const repoDir = join(tmp, 'repo');
     const worktreesDir = join(tmp, 'worktrees');
     mkdirSync(repoDir, { recursive: true });
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
     writeFileSync(join(repoDir, 'README.md'), '# Demo\n');
     execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
@@ -197,7 +205,12 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const handoffRes = await fetch(`${handle.url}/api/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T01-test', commit: 'abc1234', force: true, summary: 'Implemented T01' }),
+        body: JSON.stringify({
+          id: 'feat-T01-test',
+          commit: 'abc1234',
+          force: true,
+          summary: 'Implemented T01',
+        }),
       });
       assert.equal(handoffRes.status, 200);
       const waitedRes = await waitPromise;
@@ -231,7 +244,9 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const noIdleHandoff = await fetch(`${handle.url}/api/wait-handoff?timeout=0.25`);
       assert.equal(noIdleHandoff.status, 204);
       assert.equal(existsSync(join(ticketsRoot, 'in-progress', 'feat-T02-idle.md')), true);
-      const t02Snap = (await (await fetch(`${handle.url}/api/tickets`)).json()) as DashboardSnapshot;
+      const t02Snap = (await (
+        await fetch(`${handle.url}/api/tickets`)
+      ).json()) as DashboardSnapshot;
       const t02 = t02Snap.tickets.find((t) => t.id === 'feat-T02-idle');
       assert.equal(t02?.agentState, 'idle');
 
@@ -254,7 +269,11 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const blockedRes = await fetch(`${handle.url}/api/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T02-idle', status: 'blocked', summary: 'Waiting on API key' }),
+        body: JSON.stringify({
+          id: 'feat-T02-idle',
+          status: 'blocked',
+          summary: 'Waiting on API key',
+        }),
       });
       assert.equal(blockedRes.status, 200);
       assert.equal(existsSync(join(ticketsRoot, 'in-progress', 'feat-T02-idle.md')), true);
@@ -267,7 +286,12 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const readyRes = await fetch(`${handle.url}/api/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T02-idle', commit: 'def5678', force: true, summary: 'Completed after background tasks' }),
+        body: JSON.stringify({
+          id: 'feat-T02-idle',
+          commit: 'def5678',
+          force: true,
+          summary: 'Completed after background tasks',
+        }),
       });
       assert.equal(readyRes.status, 200);
       assert.equal(existsSync(join(ticketsRoot, 'done', 'feat-T02-idle.md')), true);
@@ -356,10 +380,22 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const logsRes = await fetch(`${handle.url}/api/logs`);
       assert.equal(logsRes.status, 200);
       const logs = (await logsRes.json()) as LogEntry[];
-      assert.equal(logs.some((l) => l.event === 'agent.state'), true);
-      assert.equal(logs.some((l) => l.event === 'ticket.claim'), true);
-      assert.equal(logs.some((l) => l.event === 'server.start'), true);
-      assert.equal(logs.some((l) => l.event === 'agent.handoff'), true);
+      assert.equal(
+        logs.some((l) => l.event === 'agent.state'),
+        true,
+      );
+      assert.equal(
+        logs.some((l) => l.event === 'ticket.claim'),
+        true,
+      );
+      assert.equal(
+        logs.some((l) => l.event === 'server.start'),
+        true,
+      );
+      assert.equal(
+        logs.some((l) => l.event === 'agent.handoff'),
+        true,
+      );
       assert.match(logged, /ticket\.finalize/);
     } finally {
       await handle.close();

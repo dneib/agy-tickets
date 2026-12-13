@@ -82,12 +82,17 @@ export function loadProjectConfig(
     specsRoot,
     worktreesDir,
     branchPrefix: raw.branchPrefix ?? 'ticket/',
-    model: options.model ?? raw.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? 'gemini-4-hydrogen-medium',
+    model:
+      options.model ??
+      raw.model ??
+      process.env['ANTIGRAVITY_TICKET_MODEL'] ??
+      'gemini-4-hydrogen-medium',
     maxConcurrency:
       typeof raw.maxConcurrency === 'number' && raw.maxConcurrency > 0 ? raw.maxConcurrency : 2,
-    fallbackModels: Array.isArray(raw.fallbackModels) && raw.fallbackModels.length > 0
-      ? raw.fallbackModels.map((m) => String(m).trim()).filter(Boolean)
-      : ['gemini-4-hydrogen-medium', 'flash'],
+    fallbackModels:
+      Array.isArray(raw.fallbackModels) && raw.fallbackModels.length > 0
+        ? raw.fallbackModels.map((m) => String(m).trim()).filter(Boolean)
+        : ['gemini-4-hydrogen-medium', 'flash'],
     staleMinutes:
       typeof raw.staleMinutes === 'number' && raw.staleMinutes > 0 ? raw.staleMinutes : 10,
     worktreeSetupCommand: raw.worktreeSetupCommand ?? '',
@@ -105,8 +110,7 @@ export function resolveAntigravityConfig(
   const csrfToken = overrides?.csrfToken ?? process.env['ANTIGRAVITY_CSRF_TOKEN'] ?? '';
   if (!lsAddress || !csrfToken) return null;
   const projectId = overrides?.projectId ?? process.env['ANTIGRAVITY_PROJECT_ID'] ?? '';
-  const model =
-    overrides?.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? fallbackModel;
+  const model = overrides?.model ?? process.env['ANTIGRAVITY_TICKET_MODEL'] ?? fallbackModel;
   return {
     lsAddress,
     csrfToken,

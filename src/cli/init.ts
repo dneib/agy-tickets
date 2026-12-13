@@ -11,7 +11,11 @@ const SKILL_NAMES = [
 ] as const;
 
 /** Scaffolds docs/specs, docs/tickets/*, .gitignore entries, and .agents/skills links. */
-export function initHostProject(repoRoot: string, ticketsRoot: string, specsRoot: string): string[] {
+export function initHostProject(
+  repoRoot: string,
+  ticketsRoot: string,
+  specsRoot: string,
+): string[] {
   const actions: string[] = [];
   mkdirSync(specsRoot, { recursive: true });
   for (const status of STATUSES) {

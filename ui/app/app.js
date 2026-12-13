@@ -1,7 +1,25 @@
-import { connectEvents, createBacklogApi, fetchMetricsApi, mergeTicketApi, moveTicketApi, pruneDoneApi, saveTicketEditsApi, spawnAgentApi, spawnWaveApi, triggerManualHandoffApi, updateConfigApi, } from '../api/api.js';
+import {
+    connectEvents,
+    createBacklogApi,
+    fetchMetricsApi,
+    mergeTicketApi,
+    moveTicketApi,
+    pruneDoneApi,
+    saveTicketEditsApi,
+    spawnAgentApi,
+    spawnWaveApi,
+    triggerManualHandoffApi,
+    updateConfigApi,
+} from '../api/api.js';
 import { renderDrawer } from '../drawer/drawer.js';
 import { createCommandPalette } from '../palette/palette.js';
-import { cloneTemplate, createToast, esc, loadTemplates, shortSpec } from '../ui-helpers/ui-helpers.js';
+import {
+    cloneTemplate,
+    createToast,
+    esc,
+    loadTemplates,
+    shortSpec,
+} from '../ui-helpers/ui-helpers.js';
 import { renderBacklog } from '../views/backlog/backlog.js';
 import { renderBoard } from '../views/board/board.js';
 import { renderGraph } from '../views/graph/graph.js';
@@ -9,11 +27,18 @@ import { renderList } from '../views/list/list.js';
 /** Typed element lookup that fails loudly if a required node is missing. */
 function el(id) {
     const node = document.querySelector(`#${id}`);
-    if (!node)
-        throw new Error('Missing element #' + id);
+    if (!node) throw new Error('Missing element #' + id);
     return node;
 }
-const [boardTemplates, listTemplates, backlogTemplates, graphTemplates, drawerTemplates, paletteTemplates, helperTemplates] = await Promise.all([
+const [
+    boardTemplates,
+    listTemplates,
+    backlogTemplates,
+    graphTemplates,
+    drawerTemplates,
+    paletteTemplates,
+    helperTemplates,
+] = await Promise.all([
     loadTemplates('views/board/board.html'),
     loadTemplates('views/list/list.html'),
     loadTemplates('views/backlog/backlog.html'),
@@ -23,7 +48,9 @@ const [boardTemplates, listTemplates, backlogTemplates, graphTemplates, drawerTe
     loadTemplates('ui-helpers/ui-helpers.html'),
 ]);
 document.querySelector('#drawer-host')?.replaceChildren(cloneTemplate(drawerTemplates, 'drawer'));
-document.querySelector('#palette-host')?.replaceChildren(cloneTemplate(paletteTemplates, 'palette'));
+document
+    .querySelector('#palette-host')
+    ?.replaceChildren(cloneTemplate(paletteTemplates, 'palette'));
 document.querySelector('#toast-host')?.replaceChildren(cloneTemplate(helperTemplates, 'toast'));
 const workspaceEl = el('workspace');
 const projectNameEl = el('project-name');
@@ -79,11 +106,9 @@ const logLines = [];
 const reviewCache = new Map();
 function appendLogEntry(entry, renderNow = true) {
     logLines.push(entry.line);
-    if (logLines.length > 200)
-        logLines.shift();
+    if (logLines.length > 200) logLines.shift();
     logsCountEl.textContent = String(logLines.length);
-    if (!renderNow)
-        return;
+    if (!renderNow) return;
     const row = document.createElement('div');
     row.className = 'log-line';
     row.textContent = entry.line;
@@ -98,25 +123,33 @@ function setLogsOpen(next) {
     localStorage.setItem('ticketsLogsOpen', String(next));
     logPanelEl.hidden = !next;
     logsBtn.setAttribute('aria-pressed', String(next));
-    if (next)
-        logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
+    if (next) logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
 }
 setLogsOpen(logsOpen);
 function updateNotifyButton() {
-    const active = alertsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    const active =
+        alertsEnabled &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted';
     notifyBtn.setAttribute('aria-pressed', String(active));
     notifyBtn.textContent = 'Alerts: ' + (active ? 'On' : 'Off');
 }
 updateNotifyButton();
 function maybeNotify(entry) {
-    if (!alertsEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted')
+    if (
+        !alertsEnabled ||
+        typeof Notification === 'undefined' ||
+        Notification.permission !== 'granted'
+    )
         return;
     if (entry.event === 'agent.handoff') {
         new Notification('Ticket Handoff: ' + (entry.fields['ticket'] || ''), {
-            body: 'Reason: ' + (entry.fields['reason'] || 'handoff') + (entry.fields['commit'] ? ' (' + entry.fields['commit'] + ')' : ''),
+            body:
+                'Reason: ' +
+                (entry.fields['reason'] || 'handoff') +
+                (entry.fields['commit'] ? ' (' + entry.fields['commit'] + ')' : ''),
         });
-    }
-    else if (entry.event === 'ticket.claim') {
+    } else if (entry.event === 'ticket.claim') {
         new Notification('Ticket Claimed: ' + (entry.fields['ticket'] || ''), {
             body: 'Moved to In Progress while Auto-spawn is Off',
         });
@@ -125,60 +158,67 @@ function maybeNotify(entry) {
 async function refreshMetrics() {
     try {
         const m = await fetchMetricsApi();
-        if (!m)
-            return;
+        if (!m) return;
         const avgSec = m.avgCycleMs ? Math.round(m.avgCycleMs / 1000) + 's avg' : 'no cycles yet';
         metricsSummaryEl.textContent = m.totalCompleted + ' completed · ' + avgSec;
-    }
-    catch {
+    } catch {
         // Ignore metrics fetch error
     }
 }
 function filteredTickets(snapshot) {
     const query = filterEl.value.trim().toLowerCase();
     return snapshot.tickets.filter((t) => {
-        if (selectedSpec !== 'all' && t.spec !== selectedSpec)
-            return false;
-        if (!query)
-            return true;
-        return [t.key, t.id, t.title, t.spec, t.implementedIn, t.branch, t.scope.join(' ')]
-            .some((s) => s.toLowerCase().includes(query));
+        if (selectedSpec !== 'all' && t.spec !== selectedSpec) return false;
+        if (!query) return true;
+        return [t.key, t.id, t.title, t.spec, t.implementedIn, t.branch, t.scope.join(' ')].some(
+            (s) => s.toLowerCase().includes(query),
+        );
     });
 }
 async function moveTicket(id, to) {
     const snap = await moveTicketApi(id, to);
-    if (!snap)
-        return;
+    if (!snap) return;
     render(snap);
     if (snap.warning) {
         showToast(snap.warning, true);
-    }
-    else if (snap.spawn) {
-        showToast(snap.spawn.ok
-            ? (snap.spawn.reused ? 'Reused agent ' : 'Spawned agent ') + (snap.spawn.conversationId ?? '') + ' in ' + (snap.spawn.branch ?? '')
-            : 'Auto-spawn skipped: ' + (snap.spawn.error ?? ''), !snap.spawn.ok);
+    } else if (snap.spawn) {
+        showToast(
+            snap.spawn.ok
+                ? (snap.spawn.reused ? 'Reused agent ' : 'Spawned agent ') +
+                      (snap.spawn.conversationId ?? '') +
+                      ' in ' +
+                      (snap.spawn.branch ?? '')
+                : 'Auto-spawn skipped: ' + (snap.spawn.error ?? ''),
+            !snap.spawn.ok,
+        );
     }
 }
 async function spawnAgent(id, modelOverride) {
     const snap = await spawnAgentApi(id, modelOverride);
-    if (snap.tickets)
-        render(snap);
+    if (snap.tickets) render(snap);
     if (snap.spawn) {
-        const retryAction = !snap.spawn.ok && snap.spawn.fallbackSuggested
-            ? {
-                label: 'Retry ' + snap.spawn.fallbackSuggested,
-                onClick: () => void spawnAgent(id, snap.spawn.fallbackSuggested),
-            }
-            : null;
-        showToast(snap.spawn.ok
-            ? (snap.spawn.reused ? 'Agent already active: ' : 'Spawned agent ') + (snap.spawn.conversationId ?? '') + ' in ' + (snap.spawn.branch ?? '')
-            : 'Spawn failed: ' + (snap.spawn.error ?? ''), !snap.spawn.ok, retryAction);
+        const retryAction =
+            !snap.spawn.ok && snap.spawn.fallbackSuggested
+                ? {
+                      label: 'Retry ' + snap.spawn.fallbackSuggested,
+                      onClick: () => void spawnAgent(id, snap.spawn.fallbackSuggested),
+                  }
+                : null;
+        showToast(
+            snap.spawn.ok
+                ? (snap.spawn.reused ? 'Agent already active: ' : 'Spawned agent ') +
+                      (snap.spawn.conversationId ?? '') +
+                      ' in ' +
+                      (snap.spawn.branch ?? '')
+                : 'Spawn failed: ' + (snap.spawn.error ?? ''),
+            !snap.spawn.ok,
+            retryAction,
+        );
     }
 }
 async function spawnWave() {
     const snap = await spawnWaveApi();
-    if (!snap)
-        return;
+    if (!snap) return;
     render(snap);
     const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
     showToast('Wave spawned ' + count + ' ticket(s)');
@@ -188,9 +228,10 @@ async function mergeTicketWorktree(id) {
     if (result.ok) {
         reviewCache.delete(id);
         render(result.data);
-        showToast('Merged ' + id + ' (' + (result.data.merged ? result.data.merged.commit : '') + ')');
-    }
-    else {
+        showToast(
+            'Merged ' + id + ' (' + (result.data.merged ? result.data.merged.commit : '') + ')',
+        );
+    } else {
         showToast('Merge blocked: ' + result.error, true);
     }
 }
@@ -200,8 +241,7 @@ async function saveTicketEdits(id, patch) {
         editingTicketId = null;
         render(result.data);
         showToast('Updated ' + id);
-    }
-    else {
+    } else {
         showToast('Update failed: ' + result.error, true);
     }
 }
@@ -210,26 +250,22 @@ async function triggerManualHandoff(id) {
     if (result.ok) {
         render(result.data);
         showToast('Marked ' + id + ' handoff ready');
-    }
-    else {
+    } else {
         showToast('Handoff failed: ' + result.error, true);
     }
 }
 async function toggleAutoSpawn() {
     const next = !(latest && latest.automation && latest.automation.autoSpawn);
     const snap = await updateConfigApi({ autoSpawn: next });
-    if (snap)
-        render(snap);
+    if (snap) render(snap);
 }
 async function setAgentModel(model) {
     const snap = await updateConfigApi({ model });
-    if (snap)
-        render(snap);
+    if (snap) render(snap);
 }
 async function pruneDoneTickets() {
     const snap = await pruneDoneApi();
-    if (snap)
-        render(snap);
+    if (snap) render(snap);
 }
 async function createBacklogItem(title) {
     const snap = await createBacklogApi(title);
@@ -273,8 +309,19 @@ function render(snapshot) {
     latest = snapshot;
     projectNameEl.textContent = snapshot.projectName;
     const activeTotal = snapshot.counts.todo + snapshot.counts.inProgress + snapshot.counts.done;
-    const backlogSuffix = snapshot.counts.backlog > 0 ? ' · ' + snapshot.counts.backlog + ' backlog' : '';
-    cycleTextEl.innerHTML = '<strong>' + snapshot.counts.done + ' / ' + activeTotal + '</strong> · ' + snapshot.percentDone + '% · ' + snapshot.counts.inProgress + ' active' + backlogSuffix;
+    const backlogSuffix =
+        snapshot.counts.backlog > 0 ? ' · ' + snapshot.counts.backlog + ' backlog' : '';
+    cycleTextEl.innerHTML =
+        '<strong>' +
+        snapshot.counts.done +
+        ' / ' +
+        activeTotal +
+        '</strong> · ' +
+        snapshot.percentDone +
+        '% · ' +
+        snapshot.counts.inProgress +
+        ' active' +
+        backlogSuffix;
     ringFillEl.style.strokeDashoffset = String(47.12 * (1 - snapshot.percentDone / 100));
     updatedEl.textContent = 'Synced ' + new Date(snapshot.generatedAt).toLocaleTimeString();
     viewBoardBtn.setAttribute('aria-pressed', String(viewMode === 'board'));
@@ -285,7 +332,8 @@ function render(snapshot) {
     backlogCountEl.textContent = String(snapshot.counts.backlog);
     const autoOn = Boolean(snapshot.automation && snapshot.automation.autoSpawn);
     const agReady = Boolean(snapshot.automation && snapshot.automation.antigravityReady);
-    const activeModel = (snapshot.automation && snapshot.automation.model) || 'gemini-4-hydrogen-medium';
+    const activeModel =
+        (snapshot.automation && snapshot.automation.model) || 'gemini-4-hydrogen-medium';
     if (![...modelSelectEl.options].some((opt) => opt.value === activeModel)) {
         const customOpt = document.createElement('option');
         customOpt.value = activeModel;
@@ -300,16 +348,28 @@ function render(snapshot) {
         : 'Antigravity env not detected (launch from Antigravity or set ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN)';
     pruneDoneBtn.hidden = snapshot.counts.prunable === 0;
     pruneDoneBtn.textContent = 'Prune done (' + snapshot.counts.prunable + ')';
-    if (selectedSpec !== 'all' && !snapshot.specs.includes(selectedSpec))
-        selectedSpec = 'all';
-    const specButtons = ['<button type="button" class="spec-chip" data-spec="all" aria-pressed="' + (selectedSpec === 'all') + '">All specs</button>']
-        .concat(snapshot.specs.map((s) => '<button type="button" class="spec-chip" data-spec="' + esc(s) + '" aria-pressed="' + (selectedSpec === s) + '">' + esc(shortSpec(s)) + '</button>'));
+    if (selectedSpec !== 'all' && !snapshot.specs.includes(selectedSpec)) selectedSpec = 'all';
+    const specButtons = [
+        '<button type="button" class="spec-chip" data-spec="all" aria-pressed="' +
+            (selectedSpec === 'all') +
+            '">All specs</button>',
+    ].concat(
+        snapshot.specs.map(
+            (s) =>
+                '<button type="button" class="spec-chip" data-spec="' +
+                esc(s) +
+                '" aria-pressed="' +
+                (selectedSpec === s) +
+                '">' +
+                esc(shortSpec(s)) +
+                '</button>',
+        ),
+    );
     specPillsEl.innerHTML = specButtons.join('');
     for (const btn of specPillsEl.querySelectorAll('[data-spec]')) {
         btn.addEventListener('click', () => {
             selectedSpec = btn.getAttribute('data-spec') || 'all';
-            if (latest)
-                render(latest);
+            if (latest) render(latest);
         });
     }
     const items = filteredTickets(snapshot);
@@ -320,15 +380,16 @@ function render(snapshot) {
         latest,
         selectedTicketId,
         getDraggedId: () => draggedTicketId,
-        clearDraggedId: () => { draggedTicketId = null; },
+        clearDraggedId: () => {
+            draggedTicketId = null;
+        },
         onMoveTicket: moveTicket,
     });
     for (const elNode of workspaceEl.querySelectorAll('[data-ticket-id]')) {
         const id = elNode.getAttribute('data-ticket-id');
         elNode.addEventListener('click', () => {
             selectedTicketId = id;
-            if (latest)
-                render(latest);
+            if (latest) render(latest);
         });
         elNode.addEventListener('dragstart', () => {
             draggedTicketId = id;
@@ -343,9 +404,17 @@ const palette = createCommandPalette({
     getItems: (query) => {
         const q = query.trim().toLowerCase();
         const actions = [
-            { label: 'Action: Toggle Auto-spawn', hint: 'Automation', run: () => void toggleAutoSpawn() },
+            {
+                label: 'Action: Toggle Auto-spawn',
+                hint: 'Automation',
+                run: () => void toggleAutoSpawn(),
+            },
             { label: 'Action: Spawn Ready Wave', hint: 'Worktrees', run: () => void spawnWave() },
-            { label: 'Action: Prune Completed', hint: 'Cleanup', run: () => void pruneDoneTickets() },
+            {
+                label: 'Action: Prune Completed',
+                hint: 'Cleanup',
+                run: () => void pruneDoneTickets(),
+            },
             { label: 'Action: Toggle Live Logs', hint: 'Logs', run: () => setLogsOpen(!logsOpen) },
             { label: 'View: Board', hint: 'Kanban', run: () => setViewMode('board') },
             { label: 'View: List', hint: 'Grouped', run: () => setViewMode('list') },
@@ -354,53 +423,55 @@ const palette = createCommandPalette({
         ];
         const ticketItems = latest
             ? latest.tickets.map((t) => ({
-                label: t.key + ': ' + t.title,
-                hint: t.status,
-                run: () => {
-                    selectedTicketId = t.id;
-                    if (latest)
-                        render(latest);
-                },
-            }))
+                  label: t.key + ': ' + t.title,
+                  hint: t.status,
+                  run: () => {
+                      selectedTicketId = t.id;
+                      if (latest) render(latest);
+                  },
+              }))
             : [];
         return [...actions, ...ticketItems]
-            .filter((item) => !q || item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q))
+            .filter(
+                (item) =>
+                    !q ||
+                    item.label.toLowerCase().includes(q) ||
+                    item.hint.toLowerCase().includes(q),
+            )
             .slice(0, 14);
     },
 });
 document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (palette.isOpen())
-            palette.close();
-        else
-            palette.open();
-    }
-    else if (e.key === 'Escape' && selectedTicketId && !palette.isOpen()) {
+        if (palette.isOpen()) palette.close();
+        else palette.open();
+    } else if (e.key === 'Escape' && selectedTicketId && !palette.isOpen()) {
         selectedTicketId = null;
         editingTicketId = null;
-        if (latest)
-            render(latest);
+        if (latest) render(latest);
     }
 });
 function setViewMode(mode) {
     viewMode = mode;
     localStorage.setItem('ticketsViewMode', mode);
-    if (latest)
-        render(latest);
+    if (latest) render(latest);
 }
 backlogFormEl.addEventListener('submit', (e) => {
     e.preventDefault();
     const title = backlogInputEl.value.trim();
-    if (title)
-        void createBacklogItem(title);
+    if (title) void createBacklogItem(title);
 });
 viewBoardBtn.addEventListener('click', () => setViewMode('board'));
 viewListBtn.addEventListener('click', () => setViewMode('list'));
 viewBacklogBtn.addEventListener('click', () => setViewMode('backlog'));
 viewGraphBtn.addEventListener('click', () => setViewMode('graph'));
-spawnWaveBtn.addEventListener('click', () => { void spawnWave(); });
-autoSpawnBtn.addEventListener('click', () => { void toggleAutoSpawn(); });
+spawnWaveBtn.addEventListener('click', () => {
+    void spawnWave();
+});
+autoSpawnBtn.addEventListener('click', () => {
+    void toggleAutoSpawn();
+});
 notifyBtn.addEventListener('click', async () => {
     if (typeof Notification === 'undefined') {
         showToast('Browser notifications not supported here', true);
@@ -418,25 +489,36 @@ notifyBtn.addEventListener('click', async () => {
     updateNotifyButton();
 });
 cmdBtn.addEventListener('click', () => palette.open());
-modelSelectEl.addEventListener('change', () => { void setAgentModel(modelSelectEl.value); });
-logsBtn.addEventListener('click', () => { setLogsOpen(!logsOpen); });
-logsCloseBtn.addEventListener('click', () => { setLogsOpen(false); });
+modelSelectEl.addEventListener('change', () => {
+    void setAgentModel(modelSelectEl.value);
+});
+logsBtn.addEventListener('click', () => {
+    setLogsOpen(!logsOpen);
+});
+logsCloseBtn.addEventListener('click', () => {
+    setLogsOpen(false);
+});
 logsClearBtn.addEventListener('click', () => {
     logLines.length = 0;
     logEntriesEl.innerHTML = '';
     logsCountEl.textContent = '0';
 });
-pruneDoneBtn.addEventListener('click', () => { void pruneDoneTickets(); });
-filterEl.addEventListener('input', () => { if (latest)
-    render(latest); });
-drawerCloseEl.addEventListener('click', () => { selectedTicketId = null; editingTicketId = null; if (latest)
-    render(latest); });
+pruneDoneBtn.addEventListener('click', () => {
+    void pruneDoneTickets();
+});
+filterEl.addEventListener('input', () => {
+    if (latest) render(latest);
+});
+drawerCloseEl.addEventListener('click', () => {
+    selectedTicketId = null;
+    editingTicketId = null;
+    if (latest) render(latest);
+});
 drawerBackdropEl.addEventListener('click', (e) => {
     if (e.target === drawerBackdropEl) {
         selectedTicketId = null;
         editingTicketId = null;
-        if (latest)
-            render(latest);
+        if (latest) render(latest);
     }
 });
 connectEvents({
@@ -448,20 +530,21 @@ connectEvents({
     onLogs: (entries) => {
         logLines.length = 0;
         logEntriesEl.innerHTML = '';
-        for (const entry of entries)
-            appendLogEntry(entry, true);
+        for (const entry of entries) appendLogEntry(entry, true);
     },
     onLog: (entry) => {
         appendLogEntry(entry, true);
         maybeNotify(entry);
         if (entry.event === 'agent.handoff' || entry.event === 'fs.change') {
             const ticketId = entry.fields['ticket'];
-            if (typeof ticketId === 'string')
-                reviewCache.delete(ticketId);
-            else
-                reviewCache.clear();
+            if (typeof ticketId === 'string') reviewCache.delete(ticketId);
+            else reviewCache.clear();
         }
-        if (entry.event === 'agent.handoff' || entry.event === 'ticket.merge' || entry.event === 'ticket.finalize') {
+        if (
+            entry.event === 'agent.handoff' ||
+            entry.event === 'ticket.merge' ||
+            entry.event === 'ticket.finalize'
+        ) {
             void refreshMetrics();
         }
     },

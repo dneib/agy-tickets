@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import {
-  lstatSync,
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -51,11 +44,11 @@ test('--review-spec fails cleanly when the spec file does not exist', async () =
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-missing-'));
   try {
     await assert.rejects(
-      execFileAsync(
-        'node',
-        ['src/cli.ts', '--review-spec', 'docs/specs/missing.md'],
-        { cwd: repoCwd, encoding: 'utf8', env: { ...process.env, PWD: tmp } },
-      ),
+      execFileAsync('node', ['src/cli.ts', '--review-spec', 'docs/specs/missing.md'], {
+        cwd: repoCwd,
+        encoding: 'utf8',
+        env: { ...process.env, PWD: tmp },
+      }),
       (error: unknown) => {
         const err = error as { code?: number; stderr?: string };
         assert.equal(err.code, 1);
@@ -83,7 +76,9 @@ test('--review-spec derives paths, builds a read-only prompt, and formats JSON/p
       res.end(JSON.stringify({ conversation: { id: `conv-${requests.length}` } }));
     });
   });
-  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+  await new Promise<void>((resolvePromise) =>
+    mockAg.listen(0, '127.0.0.1', () => resolvePromise()),
+  );
 
   try {
     const repoDir = join(tmp, 'repo');
@@ -152,7 +147,9 @@ test('--review-spec reports an exhausted mocked Antigravity quota without a live
     res.writeHead(429, { 'Content-Type': 'text/plain' });
     res.end('RESOURCE_EXHAUSTED: quota exceeded');
   });
-  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+  await new Promise<void>((resolvePromise) =>
+    mockAg.listen(0, '127.0.0.1', () => resolvePromise()),
+  );
 
   try {
     const repoDir = join(tmp, 'repo');

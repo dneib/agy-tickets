@@ -146,7 +146,9 @@ export function inspectTicketWorktree(config: ProjectConfig, ticketId: string): 
 export function mergeAndCleanupWorktree(
   config: ProjectConfig,
   ticketId: string,
-): { ok: true; commit: string; baseBranch: string; warning?: string } | { ok: false; error: string } {
+):
+  | { ok: true; commit: string; baseBranch: string; warning?: string }
+  | { ok: false; error: string } {
   const review = inspectTicketWorktree(config, ticketId);
   if (!review.exists) return { ok: false, error: 'Worktree not found' };
   if (!review.clean) {

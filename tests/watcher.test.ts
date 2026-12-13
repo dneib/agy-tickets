@@ -23,7 +23,10 @@ test('waitForClaim ignores pre-claimed items and wakes on new in-progress ticket
 
     const promise = waitForClaim(root, { ignore: ['already-claimed'], timeoutSeconds: 5 });
     setTimeout(() => {
-      renameSync(join(root, 'todo', 'target-ticket.md'), join(root, 'in-progress', 'target-ticket.md'));
+      renameSync(
+        join(root, 'todo', 'target-ticket.md'),
+        join(root, 'in-progress', 'target-ticket.md'),
+      );
     }, 60);
 
     const claimed = await promise;

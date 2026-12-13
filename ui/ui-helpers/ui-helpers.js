@@ -9,25 +9,21 @@ const viewTemplateCache = new Map();
 
 export async function loadTemplates(path) {
     const cached = viewTemplateCache.get(path);
-    if (cached)
-        return cached;
+    if (cached) return cached;
     const res = await fetch(`/${path}`);
-    if (!res.ok)
-        throw new Error(`Unable to load ${path}`);
+    if (!res.ok) throw new Error(`Unable to load ${path}`);
     const html = await res.text();
     const document = new DOMParser().parseFromString(html, 'text/html');
-    const templates = new Map([...document.querySelectorAll('template')].map((template) => [
-        template.id,
-        template,
-    ]));
+    const templates = new Map(
+        [...document.querySelectorAll('template')].map((template) => [template.id, template]),
+    );
     viewTemplateCache.set(path, templates);
     return templates;
 }
 
 export function cloneTemplate(templates, id) {
     const template = templates.get(id);
-    if (!template)
-        throw new Error(`Missing view template #${id}`);
+    if (!template) throw new Error(`Missing view template #${id}`);
     return template.content.cloneNode(true);
 }
 
@@ -54,39 +50,39 @@ export function shortSpec(spec) {
 }
 export function relTime(iso) {
     const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-    if (sec < 60)
-        return sec + 's';
-    if (sec < 3600)
-        return Math.round(sec / 60) + 'm';
-    if (sec < 86400)
-        return Math.round(sec / 3600) + 'h';
+    if (sec < 60) return sec + 's';
+    if (sec < 3600) return Math.round(sec / 60) + 'm';
+    if (sec < 86400) return Math.round(sec / 3600) + 'h';
     return Math.round(sec / 86400) + 'd';
 }
 export function statusBadge(ticket) {
-    if (ticket.status === 'done')
-        return '<span class="tag ready">Done</span>';
-    if (ticket.status === 'in-progress')
-        return '<span class="tag active">In Progress</span>';
+    if (ticket.status === 'done') return '<span class="tag ready">Done</span>';
+    if (ticket.status === 'in-progress') return '<span class="tag active">In Progress</span>';
     if (ticket.status === 'backlog') {
-        return ticket.blocked ? '<span class="tag blocked">Blocked</span>' : '<span class="tag">Backlog</span>';
+        return ticket.blocked
+            ? '<span class="tag blocked">Blocked</span>'
+            : '<span class="tag">Backlog</span>';
     }
-    return ticket.blocked ? '<span class="tag blocked">Blocked</span>' : '<span class="tag">Ready</span>';
+    return ticket.blocked
+        ? '<span class="tag blocked">Blocked</span>'
+        : '<span class="tag">Ready</span>';
 }
 export function agentBadge(ticket, latest) {
     let tags = '';
     if (ticket.conflictsWith && ticket.conflictsWith.length > 0) {
-        tags += '<span class="tag conflict">Conflict: ' + esc(ticket.conflictsWith.join(', ')) + '</span>';
+        tags +=
+            '<span class="tag conflict">Conflict: ' +
+            esc(ticket.conflictsWith.join(', ')) +
+            '</span>';
     }
     if (ticket.model) {
         tags += '<span class="tag mono">' + esc(ticket.model) + '</span>';
     }
     let handoffTag = '';
-    if (ticket.handoff === 'ready')
-        handoffTag = '<span class="tag ready">Handoff: Ready</span>';
+    if (ticket.handoff === 'ready') handoffTag = '<span class="tag ready">Handoff: Ready</span>';
     else if (ticket.handoff === 'blocked')
         handoffTag = '<span class="tag blocked">Handoff: Blocked</span>';
-    else if (ticket.handoff === 'merged')
-        handoffTag = '<span class="tag ready">Merged</span>';
+    else if (ticket.handoff === 'merged') handoffTag = '<span class="tag ready">Merged</span>';
     if (!ticket.conversationId || ticket.handoff === 'ready' || ticket.handoff === 'merged') {
         return tags + handoffTag;
     }
@@ -98,8 +94,17 @@ export function agentBadge(ticket, latest) {
         return tags + handoffTag + '<span class="tag running">Agent: Working</span>';
     if (ticket.agentState === 'idle') {
         const staleCls = idleMinutes >= staleLimitMin ? ' stale' : '';
-        const idleLabel = idleMinutes > 0 ? 'Agent: Idle ' + idleMinutes + 'm' : 'Agent: Idle / Waiting';
-        return tags + handoffTag + '<span class="tag' + staleCls + '" title="Antigravity turn is idle — may still be waiting on background tasks or input until /api/handoff is called">' + idleLabel + '</span>';
+        const idleLabel =
+            idleMinutes > 0 ? 'Agent: Idle ' + idleMinutes + 'm' : 'Agent: Idle / Waiting';
+        return (
+            tags +
+            handoffTag +
+            '<span class="tag' +
+            staleCls +
+            '" title="Antigravity turn is idle — may still be waiting on background tasks or input until /api/handoff is called">' +
+            idleLabel +
+            '</span>'
+        );
     }
     if (ticket.agentState === 'cancelling')
         return tags + handoffTag + '<span class="tag active">Agent: Stopping</span>';
@@ -123,8 +128,7 @@ export function createToast(toastEl) {
         }
         toastEl.classList.toggle('error', isError);
         toastEl.hidden = false;
-        if (toastTimer !== undefined)
-            clearTimeout(toastTimer);
+        if (toastTimer !== undefined) clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
             toastEl.hidden = true;
         }, 6000);

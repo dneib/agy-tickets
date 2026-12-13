@@ -94,14 +94,19 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
       }
     });
   });
-  await new Promise<void>((resolvePromise) => mockAg.listen(0, '127.0.0.1', () => resolvePromise()));
+  await new Promise<void>((resolvePromise) =>
+    mockAg.listen(0, '127.0.0.1', () => resolvePromise()),
+  );
 
   try {
     const repoDir = join(tmp, 'repo');
     const worktreesDir = join(tmp, 'worktrees');
     mkdirSync(repoDir, { recursive: true });
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
     writeFileSync(join(repoDir, 'README.md'), '# Demo\n');
     execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
@@ -250,14 +255,22 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         { jsonrpc: '2.0', id: 1, method: 'initialize' },
         { config, port: handle.port },
       );
-      assert.equal((mcpInit?.['result'] as { protocolVersion: string }).protocolVersion, '2024-11-05');
+      assert.equal(
+        (mcpInit?.['result'] as { protocolVersion: string }).protocolVersion,
+        '2024-11-05',
+      );
       const mcpTools = await handleMcpRequest(
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { config, port: handle.port },
       );
-      assert.ok(((mcpTools?.['result'] as { tools: unknown[] }).tools).length >= 6);
+      assert.ok((mcpTools?.['result'] as { tools: unknown[] }).tools.length >= 6);
       const mcpList = await handleMcpRequest(
-        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_tickets', arguments: {} } },
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'list_tickets', arguments: {} },
+        },
         { config, port: handle.port },
       );
       assert.equal((mcpList?.['result'] as { isError?: boolean }).isError, undefined);

@@ -39,7 +39,8 @@ const MCP_TOOLS = [
   },
   {
     name: 'review_ticket',
-    description: 'Inspect git status, commits ahead, diff stat, and dry-run mergeability for a ticket worktree.',
+    description:
+      'Inspect git status, commits ahead, diff stat, and dry-run mergeability for a ticket worktree.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string' } },
@@ -74,7 +75,9 @@ const MCP_TOOLS = [
 
 function textResult(data: unknown, isError = false): Record<string, unknown> {
   return {
-    content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }],
+    content: [
+      { type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) },
+    ],
     ...(isError ? { isError: true } : {}),
   };
 }
@@ -141,12 +144,17 @@ export async function handleMcpRequest(
       }).catch(() => null);
       if (res?.ok) return { jsonrpc: '2.0', id, result: textResult(await res.json()) };
       const moved = store.move(ticketId, to as 'backlog' | 'todo' | 'in-progress' | 'done');
-      if (!moved) return { jsonrpc: '2.0', id, result: textResult('Ticket or status invalid', true) };
+      if (!moved)
+        return { jsonrpc: '2.0', id, result: textResult('Ticket or status invalid', true) };
       return { jsonrpc: '2.0', id, result: textResult(moved) };
     }
     if (toolName === 'review_ticket') {
       const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      return { jsonrpc: '2.0', id, result: textResult(inspectTicketWorktree(ctx.config, ticketId)) };
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: textResult(inspectTicketWorktree(ctx.config, ticketId)),
+      };
     }
     if (toolName === 'handoff_ticket') {
       const res = await fetch(`${baseUrl}/api/handoff`, {
