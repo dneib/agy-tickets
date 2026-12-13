@@ -14,11 +14,7 @@ import {
 } from '../types.ts';
 import { inspectTicketWorktree } from '../worktree.ts';
 import { spawnTicketAgent } from './spawner.ts';
-import type {
-  TicketUpdatePatch,
-  WorkflowConfigPatch,
-  WorkflowContext,
-} from './workflow.types.ts';
+import type { TicketUpdatePatch, WorkflowConfigPatch, WorkflowContext } from './workflow.types.ts';
 import { requireTicket } from './workflow.util.ts';
 
 export class WorkflowStateService {

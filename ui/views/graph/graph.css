@@ -7,10 +7,30 @@
   padding: 16px;
 }
 
-.dag-svg { display: block; min-width: 100%; }
-.dag-node { cursor: pointer; }
-.dag-node rect { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1.2; rx: 8; }
-.dag-node.done rect { stroke: var(--ok); }
-.dag-node.in-progress rect { stroke: var(--warn); }
-.dag-node.blocked rect { stroke: var(--danger); }
-.dag-node text { fill: var(--text); font-size: 11.5px; font-family: inherit; }
+.dag-svg {
+  display: block;
+  min-width: 100%;
+}
+.dag-node {
+  cursor: pointer;
+}
+.dag-node rect {
+  fill: var(--surface-muted);
+  stroke: var(--border);
+  stroke-width: 1.2;
+  rx: 8;
+}
+.dag-node.done rect {
+  stroke: var(--ok);
+}
+.dag-node.in-progress rect {
+  stroke: var(--warn);
+}
+.dag-node.blocked rect {
+  stroke: var(--danger);
+}
+.dag-node text {
+  fill: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+}

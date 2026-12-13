@@ -5,7 +5,10 @@
   margin: 0 auto;
 }
 
-.backlog-add { display: flex; gap: 8px; }
+.backlog-add {
+  display: flex;
+  gap: 8px;
+}
 
 .backlog-input {
   flex: 1 1 auto;
@@ -17,7 +20,9 @@
   outline: none;
 }
 
-.backlog-input:focus { border-color: var(--accent); }
+.backlog-input:focus {
+  border-color: var(--accent);
+}
 
 .backlog-submit,
 .promote-btn {

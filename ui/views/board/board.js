@@ -1,4 +1,11 @@
-import { agentBadge, cloneTemplate, esc, shortSpec, statusBadge, statusIcon } from '../../ui-helpers/ui-helpers.js';
+import {
+    agentBadge,
+    cloneTemplate,
+    esc,
+    shortSpec,
+    statusBadge,
+    statusIcon,
+} from '../../ui-helpers/ui-helpers.js';
 
 const ACTIVE_COLS = [
     { key: 'todo', label: 'Todo' },
@@ -6,7 +13,16 @@ const ACTIVE_COLS = [
     { key: 'done', label: 'Done' },
 ];
 
-export function renderBoard({ workspaceEl, items, latest, selectedTicketId, getDraggedId, clearDraggedId, onMoveTicket, templates }) {
+export function renderBoard({
+    workspaceEl,
+    items,
+    latest,
+    selectedTicketId,
+    getDraggedId,
+    clearDraggedId,
+    onMoveTicket,
+    templates,
+}) {
     const view = cloneTemplate(templates, 'board-view').firstElementChild;
     for (const col of ACTIVE_COLS) {
         const group = items.filter((t) => t.status === col.key);
@@ -25,20 +41,38 @@ export function renderBoard({ workspaceEl, items, latest, selectedTicketId, getD
                 const card = cloneTemplate(templates, 'board-card').firstElementChild;
                 card.dataset.ticketId = ticket.id;
                 card.classList.toggle('selected', selectedTicketId === ticket.id);
-                card.querySelector('.card-status-icon').innerHTML = statusIcon(ticket.status, ticket.blocked);
+                card.querySelector('.card-status-icon').innerHTML = statusIcon(
+                    ticket.status,
+                    ticket.blocked,
+                );
                 card.querySelector('.card-key').textContent = ticket.key;
                 card.querySelector('.card-status-badge').innerHTML = statusBadge(ticket);
                 card.querySelector('.card-title').textContent = ticket.title;
                 const tags = card.querySelector('.card-tags');
                 tags.innerHTML = agentBadge(ticket, latest);
                 if (ticket.spec)
-                    tags.insertAdjacentHTML('beforeend', '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>');
+                    tags.insertAdjacentHTML(
+                        'beforeend',
+                        '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>',
+                    );
                 if (ticket.implementedIn)
-                    tags.insertAdjacentHTML('beforeend', '<span class="tag mono">' + esc(ticket.implementedIn) + '</span>');
+                    tags.insertAdjacentHTML(
+                        'beforeend',
+                        '<span class="tag mono">' + esc(ticket.implementedIn) + '</span>',
+                    );
                 if (ticket.scope.length)
-                    tags.insertAdjacentHTML('beforeend', '<span class="tag">' + esc(ticket.scope[0]) + (ticket.scope.length > 1 ? ' +' + (ticket.scope.length - 1) : '') + '</span>');
+                    tags.insertAdjacentHTML(
+                        'beforeend',
+                        '<span class="tag">' +
+                            esc(ticket.scope[0]) +
+                            (ticket.scope.length > 1 ? ' +' + (ticket.scope.length - 1) : '') +
+                            '</span>',
+                    );
                 if (ticket.criteria.length)
-                    tags.insertAdjacentHTML('beforeend', '<span class="tag">' + ticket.criteria.length + ' AC</span>');
+                    tags.insertAdjacentHTML(
+                        'beforeend',
+                        '<span class="tag">' + ticket.criteria.length + ' AC</span>',
+                    );
                 column.appendChild(card);
             }
         }

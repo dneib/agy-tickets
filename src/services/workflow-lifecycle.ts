@@ -68,9 +68,7 @@ export class WorkflowLifecycleService {
     return { ...snapshot, merged, pruned };
   }
 
-  async handoff(
-    input: HandoffInput,
-  ): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
+  async handoff(input: HandoffInput): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
     const ticket = requireTicket(this.context.store, input.id);
     if (input.status === 'ready' && ticket.worktree && !input.force) {
       const review = inspectTicketWorktree(this.context.config, ticket.id);
@@ -81,11 +79,7 @@ export class WorkflowLifecycleService {
         throw new ServiceError(409, reason);
       }
     }
-    const currentPath = join(
-      this.context.config.ticketsRoot,
-      ticket.status,
-      `${ticket.id}.md`,
-    );
+    const currentPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
     if (existsSync(currentPath)) {
       upsertTicketFields(currentPath, {
         ...(input.status === 'ready' && input.commit ? { 'Implemented in': input.commit } : {}),

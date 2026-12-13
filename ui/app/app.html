@@ -1,124 +1,157 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <title>Issues · Live Ticket Dashboard</title>
-  <link rel="stylesheet" href="/app/app.css" />
-  <link rel="stylesheet" href="/drawer/drawer.css" />
-  <link rel="stylesheet" href="/palette/palette.css" />
-  <link rel="stylesheet" href="/ui-helpers/ui-helpers.css" />
-  <link rel="stylesheet" href="/views/board/board.css" />
-  <link rel="stylesheet" href="/views/list/list.css" />
-  <link rel="stylesheet" href="/views/backlog/backlog.css" />
-  <link rel="stylesheet" href="/views/graph/graph.css" />
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-          <rect x="2" y="2" width="5" height="12" rx="1.5" />
-          <rect x="9" y="2" width="5" height="8" rx="1.5" opacity=".65" />
-        </svg>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Issues · Live Ticket Dashboard</title>
+    <link rel="stylesheet" href="/app/app.css" />
+    <link rel="stylesheet" href="/drawer/drawer.css" />
+    <link rel="stylesheet" href="/palette/palette.css" />
+    <link rel="stylesheet" href="/ui-helpers/ui-helpers.css" />
+    <link rel="stylesheet" href="/views/board/board.css" />
+    <link rel="stylesheet" href="/views/list/list.css" />
+    <link rel="stylesheet" href="/views/backlog/backlog.css" />
+    <link rel="stylesheet" href="/views/graph/graph.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <rect x="2" y="2" width="5" height="12" rx="1.5" />
+            <rect x="9" y="2" width="5" height="8" rx="1.5" opacity=".65" />
+          </svg>
+        </div>
+        <div class="crumb">
+          <span id="project-name">Workspace</span>
+          <span class="crumb-sep">/</span>
+          <span>Issues</span>
+        </div>
+        <span id="live" class="live-badge"
+          ><span class="live-dot"></span><span id="live-label">Connecting</span></span
+        >
       </div>
-      <div class="crumb">
-        <span id="project-name">Workspace</span>
-        <span class="crumb-sep">/</span>
-        <span>Issues</span>
+
+      <div class="top-actions">
+        <div id="cycle-summary" class="cycle-pill">
+          <svg class="ring-svg" viewBox="0 0 20 20" aria-hidden="true">
+            <circle class="ring-track" cx="10" cy="10" r="7.5" />
+            <circle
+              id="ring-fill"
+              class="ring-fill"
+              cx="10"
+              cy="10"
+              r="7.5"
+              stroke-dasharray="47.12"
+              stroke-dashoffset="47.12"
+            />
+          </svg>
+          <span id="cycle-text">0 / 0</span>
+        </div>
+        <select id="model-select" class="model-select" aria-label="Agent model">
+          <optgroup label="Gemini 4">
+            <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
+            <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
+            <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
+            <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
+            <option value="gemini-4-neon-high">Gemini 4 Neon (High)</option>
+            <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+            <option value="gemini-4-carbon-high">Gemini 4 Carbon (High)</option>
+            <option value="gemini-4-argon">Gemini 4 Argon</option>
+          </optgroup>
+          <optgroup label="Tier Aliases">
+            <option value="flash_lite">Flash Lite (alias)</option>
+            <option value="flash">Flash (alias)</option>
+            <option value="pro">Pro (alias)</option>
+          </optgroup>
+        </select>
+        <button id="spawn-wave-btn" type="button" class="prune-btn">Spawn wave</button>
+        <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">
+          Auto-spawn: Off
+        </button>
+        <button id="notify-btn" type="button" class="prune-btn" aria-pressed="false">
+          Alerts: Off
+        </button>
+        <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">
+          Logs <span id="logs-count" class="col-count">0</span>
+        </button>
+        <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">
+          Palette
+        </button>
+        <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
+        <div class="segmented" role="group" aria-label="View mode">
+          <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board</button>
+          <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List</button>
+          <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">
+            Backlog <span id="backlog-count" class="col-count">0</span>
+          </button>
+          <button id="view-graph" type="button" class="seg-btn" aria-pressed="false">Graph</button>
+        </div>
       </div>
-      <span id="live" class="live-badge"><span class="live-dot"></span><span id="live-label">Connecting</span></span>
+    </header>
+
+    <div class="filterbar">
+      <div class="filter-left">
+        <div class="search-wrap">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+          >
+            <circle cx="7" cy="7" r="4.8" />
+            <path d="M10.8 10.8L14 14" />
+          </svg>
+          <input
+            id="filter"
+            class="search-input"
+            type="search"
+            placeholder="Filter issues..."
+            aria-label="Filter issues"
+          />
+        </div>
+        <div id="spec-pills" class="spec-pills" role="group" aria-label="Filter by spec"></div>
+      </div>
+      <span id="updated" class="updated-label"></span>
     </div>
 
-    <div class="top-actions">
-      <div id="cycle-summary" class="cycle-pill">
-        <svg class="ring-svg" viewBox="0 0 20 20" aria-hidden="true">
-          <circle class="ring-track" cx="10" cy="10" r="7.5" />
-          <circle id="ring-fill" class="ring-fill" cx="10" cy="10" r="7.5" stroke-dasharray="47.12" stroke-dashoffset="47.12" />
-        </svg>
-        <span id="cycle-text">0 / 0</span>
-      </div>
-      <select id="model-select" class="model-select" aria-label="Agent model">
-        <optgroup label="Gemini 4">
-          <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
-          <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
-          <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
-          <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
-          <option value="gemini-4-neon-high">Gemini 4 Neon (High)</option>
-          <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
-          <option value="gemini-4-carbon-high">Gemini 4 Carbon (High)</option>
-          <option value="gemini-4-argon">Gemini 4 Argon</option>
-        </optgroup>
-        <optgroup label="Tier Aliases">
-          <option value="flash_lite">Flash Lite (alias)</option>
-          <option value="flash">Flash (alias)</option>
-          <option value="pro">Pro (alias)</option>
-        </optgroup>
-      </select>
-      <button id="spawn-wave-btn" type="button" class="prune-btn">Spawn wave</button>
-      <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">Auto-spawn: Off</button>
-      <button id="notify-btn" type="button" class="prune-btn" aria-pressed="false">Alerts: Off</button>
-      <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">Logs <span id="logs-count" class="col-count">0</span></button>
-      <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">Palette</button>
-      <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
-      <div class="segmented" role="group" aria-label="View mode">
-        <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board</button>
-        <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List</button>
-        <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">Backlog <span id="backlog-count" class="col-count">0</span></button>
-        <button id="view-graph" type="button" class="seg-btn" aria-pressed="false">Graph</button>
-      </div>
+    <div id="toast-host"></div>
+
+    <div id="backlog-bar" class="backlog-bar" hidden>
+      <form id="backlog-form" class="backlog-add">
+        <input
+          id="backlog-input"
+          class="backlog-input"
+          type="text"
+          placeholder="Add idea, bug, or task to backlog..."
+          aria-label="New backlog ticket title"
+        />
+        <button type="submit" class="backlog-submit">Add</button>
+      </form>
     </div>
-  </header>
 
-  <div class="filterbar">
-    <div class="filter-left">
-      <div class="search-wrap">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
-          <circle cx="7" cy="7" r="4.8" />
-          <path d="M10.8 10.8L14 14" />
-        </svg>
-        <input id="filter" class="search-input" type="search" placeholder="Filter issues..." aria-label="Filter issues" />
+    <main id="workspace" class="workspace"></main>
+
+    <section id="log-panel" class="log-panel" hidden aria-label="Live event logs">
+      <div class="log-head">
+        <div class="tag-row">
+          <span class="col-title">Live Event Logs</span>
+          <span id="metrics-summary" class="updated-label"></span>
+        </div>
+        <div class="tag-row">
+          <button id="logs-clear" type="button" class="drawer-close">Clear</button>
+          <button id="logs-close" type="button" class="drawer-close">Close</button>
+        </div>
       </div>
-      <div id="spec-pills" class="spec-pills" role="group" aria-label="Filter by spec"></div>
-    </div>
-    <span id="updated" class="updated-label"></span>
-  </div>
+      <div id="log-entries" class="log-entries mono"></div>
+    </section>
 
-  <div id="toast-host"></div>
+    <div id="drawer-host"></div>
+    <div id="palette-host"></div>
 
-  <div id="backlog-bar" class="backlog-bar" hidden>
-    <form id="backlog-form" class="backlog-add">
-      <input
-        id="backlog-input"
-        class="backlog-input"
-        type="text"
-        placeholder="Add idea, bug, or task to backlog..."
-        aria-label="New backlog ticket title"
-      />
-      <button type="submit" class="backlog-submit">Add</button>
-    </form>
-  </div>
-
-  <main id="workspace" class="workspace"></main>
-
-  <section id="log-panel" class="log-panel" hidden aria-label="Live event logs">
-    <div class="log-head">
-      <div class="tag-row">
-        <span class="col-title">Live Event Logs</span>
-        <span id="metrics-summary" class="updated-label"></span>
-      </div>
-      <div class="tag-row">
-        <button id="logs-clear" type="button" class="drawer-close">Clear</button>
-        <button id="logs-close" type="button" class="drawer-close">Close</button>
-      </div>
-    </div>
-    <div id="log-entries" class="log-entries mono"></div>
-  </section>
-
-  <div id="drawer-host"></div>
-  <div id="palette-host"></div>
-
-  <script type="module" src="/app/app.js"></script>
-</body>
+    <script type="module" src="/app/app.js"></script>
+  </body>
 </html>

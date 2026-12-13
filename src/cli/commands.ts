@@ -43,8 +43,14 @@ const LOCAL_COMMANDS: Array<[match: (args: CliArgs) => boolean, run: LocalHandle
   [(a) => a.metrics, runMetrics],
   [(a) => Boolean(a.reviewSpecPath), runReviewSpec],
   [(a) => a.init, runInit],
-  [(a) => a.prune, (a, config) => runPrune(a, new TicketStore(config.ticketsRoot, config.projectName))],
-  [(a) => a.once, (a, config) => runOnce(a, new TicketStore(config.ticketsRoot, config.projectName))],
+  [
+    (a) => a.prune,
+    (a, config) => runPrune(a, new TicketStore(config.ticketsRoot, config.projectName)),
+  ],
+  [
+    (a) => a.once,
+    (a, config) => runOnce(a, new TicketStore(config.ticketsRoot, config.projectName)),
+  ],
   [(a) => a.waitClaim, runWaitClaim],
 ];
 

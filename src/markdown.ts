@@ -43,7 +43,11 @@ function parseTitleParts(
       epic: 'Backlog',
     };
   }
-  const key = (idMatch?.[1] ?? headingMatch?.[2] ?? id.slice(0, 8).replace(/-+$/, '')).toUpperCase();
+  const key = (
+    idMatch?.[1] ??
+    headingMatch?.[2] ??
+    id.slice(0, 8).replace(/-+$/, '')
+  ).toUpperCase();
   const title = headingMatch?.[3]?.trim() || fullTitle;
   const specBase = spec ? basename(spec, '.md') : '';
   const epic = headingMatch?.[1]?.trim() || specBase;
@@ -202,11 +206,7 @@ export function scopesOverlap(a: readonly string[], b: readonly string[]): boole
     for (const rawB of b) {
       const normB = normalizeScopePattern(rawB);
       if (!normB) continue;
-      if (
-        normA === normB ||
-        normA.startsWith(`${normB}/`) ||
-        normB.startsWith(`${normA}/`)
-      ) {
+      if (normA === normB || normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`)) {
         return true;
       }
     }

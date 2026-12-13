@@ -18,8 +18,8 @@ export class AgentTracker {
   shouldTrack(t: { conversationId: string; handoff: string; status: TicketStatus }): boolean {
     return Boolean(
       t.conversationId &&
-        t.handoff !== 'merged' &&
-        (t.status === 'in-progress' || (t.status === 'done' && t.handoff !== 'ready')),
+      t.handoff !== 'merged' &&
+      (t.status === 'in-progress' || (t.status === 'done' && t.handoff !== 'ready')),
     );
   }
 

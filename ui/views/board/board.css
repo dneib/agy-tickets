@@ -6,7 +6,9 @@
 }
 
 @media (max-width: 920px) {
-  .board-grid { grid-template-columns: 1fr; }
+  .board-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .col {
@@ -18,7 +20,9 @@
   flex-direction: column;
   gap: 8px;
   min-height: 160px;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .col.drag-over {
@@ -52,7 +56,9 @@
   flex-direction: column;
   gap: 7px;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .card:hover {

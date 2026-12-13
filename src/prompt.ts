@@ -22,12 +22,11 @@ export function buildTicketPrompt(
     `- Work exclusively inside git worktree \`${worktreePath}\` on branch \`${branch}\`.`,
   ];
   if (config.worktreeSetupCommand) {
-    lines.push(`- If dependencies are missing in the worktree, run: \`${config.worktreeSetupCommand}\`.`);
+    lines.push(
+      `- If dependencies are missing in the worktree, run: \`${config.worktreeSetupCommand}\`.`,
+    );
   }
-  lines.push(
-    `- Local ticket file: \`${ticketFile}\``,
-    `- Referenced spec: \`${specFile}\``,
-  );
+  lines.push(`- Local ticket file: \`${ticketFile}\``, `- Referenced spec: \`${specFile}\``);
   if (config.verifyCommand) {
     lines.push(`- Verify before committing: \`${config.verifyCommand}\`.`);
   }

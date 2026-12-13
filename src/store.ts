@@ -9,11 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import {
-  parseTicketMarkdown,
-  serializeBacklogTicket,
-  slugifyTitle,
-} from './markdown.ts';
+import { parseTicketMarkdown, serializeBacklogTicket, slugifyTitle } from './markdown.ts';
 import {
   SAFE_ID_RE,
   STATUSES,

@@ -1,6 +1,7 @@
 # agy-tickets Agent Guide
 
 ## Starting the Dashboard
+
 - Always start the dashboard daemon from an **Antigravity agent shell** (`IsDaemon: true`) so it inherits `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID`.
 - Check whether a server is already running first:
   `node tools/agy-tickets/src/cli.ts --status` (or `just tickets --status`)
@@ -8,6 +9,7 @@
   `node tools/agy-tickets/src/cli.ts --auto-spawn` (or `just tickets --auto-spawn`)
 
 ## Unified Reactive Loop
+
 - Arm the reactive listener in the background (`IsDaemon: false`, short `WaitMsBeforeAsync`):
   `node tools/agy-tickets/src/cli.ts --wait` (alias `--wait-handoff`)
 - When woken up:

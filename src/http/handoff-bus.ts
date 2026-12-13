@@ -9,8 +9,7 @@ export class HandoffBus {
 
   emit(evt: HandoffEvent): void {
     const nextWaiter = this.waiters.values().next().value as
-      | ((value: HandoffEvent | null) => void)
-      | undefined;
+      ((value: HandoffEvent | null) => void) | undefined;
     if (nextWaiter) {
       this.waiters.delete(nextWaiter);
       nextWaiter(evt);

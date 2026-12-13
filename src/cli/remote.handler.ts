@@ -79,19 +79,16 @@ export async function runWaitHandoff(args: ParsedCliArgs): Promise<void> {
   const query = args.timeout ? `?timeout=${args.timeout}` : '';
   const { status, body } = await new Promise<{ status: number; body: string }>(
     (resolveReq, rejectReq) => {
-      const req = httpGet(
-        `http://127.0.0.1:${args.port}/api/wait-handoff${query}`,
-        (res) => {
-          const chunks: Buffer[] = [];
-          res.on('data', (chunk: Buffer) => chunks.push(chunk));
-          res.on('end', () =>
-            resolveReq({
-              status: res.statusCode ?? 0,
-              body: Buffer.concat(chunks).toString('utf8'),
-            }),
-          );
-        },
-      );
+      const req = httpGet(`http://127.0.0.1:${args.port}/api/wait-handoff${query}`, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () =>
+          resolveReq({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      });
       req.setTimeout(0);
       req.on('error', rejectReq);
     },
