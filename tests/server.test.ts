@@ -140,15 +140,21 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       const htmlText = await htmlRes.text();
       assert.match(htmlText, /id="view-backlog"/);
       assert.match(htmlText, /id="log-panel"/);
-      assert.equal((await fetch(`${handle.url}/styles.css`)).status, 200);
-      const appRes = await fetch(`${handle.url}/app.ts`);
+      assert.equal((await fetch(`${handle.url}/app/app.css`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/drawer/drawer.css`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/drawer/drawer.html`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/palette/palette.css`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/palette/palette.html`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/ui-helpers/ui-helpers.css`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/ui-helpers/ui-helpers.html`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/views/board/board.html`)).status, 200);
+      assert.equal((await fetch(`${handle.url}/views/board/board.css`)).status, 200);
+      const appRes = await fetch(`${handle.url}/app/app.js`);
       assert.equal(appRes.status, 200);
       assert.match(appRes.headers.get('content-type') ?? '', /text\/javascript/);
       const appBody = await appRes.text();
-      // Served to the browser as stripped JavaScript, not raw TypeScript.
       assert.match(appBody, /function render/);
       assert.doesNotMatch(appBody, /: HTMLElement/);
-      assert.doesNotMatch(appBody, /<T extends HTMLElement>/);
 
       // Spawn T01 in worktree
       const moveRes = await fetch(`${handle.url}/api/move`, {

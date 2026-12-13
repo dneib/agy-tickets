@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { stripTypeScriptTypes } from 'node:module';
 import { extname, join, resolve } from 'node:path';
 import { ServiceError } from '../errors.ts';
 import type { StaticAsset } from './http.types.ts';
@@ -10,7 +9,7 @@ const MAX_BODY_BYTES = 65_536;
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.ts': 'text/javascript; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
 };
 
 /** Rejects browser cross-origin / cross-site requests to state-changing endpoints. */
@@ -75,13 +74,7 @@ export function readJsonBody(
 }
 
 /**
- * Preloads static HTML/CSS/TS UI assets from ui/ into a route map.
- *
- * The dashboard UI is authored in TypeScript (ui/*.ts) and served to the
- * browser as plain JavaScript: Node's built-in stripTypeScriptTypes() erases
- * type annotations at load time, so there is no build step and no new
- * dependency. .ts files are served with a text/javascript MIME type and keep
- * their .ts URL path (the browser treats them as modules via type="module").
+ * Preloads browser-ready UI assets from ui/ into a route map.
  */
 export function loadStaticUiAssets(): Map<string, StaticAsset> {
   const uiDir = resolve(import.meta.dirname, '..', '..', 'ui');
@@ -99,11 +92,11 @@ export function loadStaticUiAssets(): Map<string, StaticAsset> {
       const ext = extname(entry.name);
       const contentType = MIME_TYPES[ext];
       if (!contentType) continue;
-      const raw = readFileSync(fullPath);
-      const body = ext === '.ts' ? Buffer.from(stripTypeScriptTypes(raw.toString('utf8'))) : raw;
+      const body = readFileSync(fullPath);
       const asset: StaticAsset = { contentType, body };
       assets.set(urlPath, asset);
-      if (urlPath === '/index.html') {
+      if (urlPath === '/app/app.html') {
+        assets.set('/index.html', asset);
         assets.set('/', asset);
       }
     }

@@ -1,0 +1,24 @@
+<template id="graph-view">
+  <div class="dag-wrap">
+    <svg class="dag-svg"></svg>
+  </div>
+</template>
+
+<template id="graph-edge">
+  <path fill="none" stroke="var(--border)" stroke-width="1.6" />
+</template>
+
+<template id="graph-node">
+  <g class="dag-node">
+    <rect width="210" height="54" />
+    <text class="dag-node-key" x="12" y="21" font-weight="600"></text>
+    <text class="dag-node-title" x="12" y="40" opacity="0.85"></text>
+  </g>
+</template>
+
+<template id="graph-empty">
+  <div class="empty-board">
+    <strong>No issues to graph</strong>
+    Create tickets or clear filters to inspect dependencies.
+  </div>
+</template>
