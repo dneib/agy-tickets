@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { extname, join, resolve } from 'node:path';
 import { ServiceError } from '../errors.ts';
+import type { StaticAsset } from './http.types.ts';
 
 const MAX_BODY_BYTES = 65_536;
 
@@ -11,11 +12,6 @@ const MIME_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.ts': 'text/javascript; charset=utf-8',
 };
-
-export interface StaticAsset {
-  contentType: string;
-  body: Buffer;
-}
 
 /** Rejects browser cross-origin / cross-site requests to state-changing endpoints. */
 export function assertSafeOrigin(req: IncomingMessage): void {
