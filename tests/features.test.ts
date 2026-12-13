@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { loadProjectConfig } from '../src/config.ts';
 import { scopesOverlap, updateTicketEditableFields } from '../src/markdown.ts';
 import { handleMcpRequest } from '../src/mcp.ts';
-import { startDashboardServer } from '../src/server.ts';
+import { spawnTicketAgent, startDashboardServer } from '../src/server.ts';
 import { TicketStore } from '../src/store.ts';
 import type { DashboardSnapshot, MetricsSummary, WorktreeReview } from '../src/types.ts';
 import { ensureTicketWorktree, inspectTicketWorktree } from '../src/worktree.ts';
@@ -168,6 +168,34 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
       ]);
       const conflictCard = waveData.tickets.find((t) => t.id === 'wave-T02-conflict');
       assert.deepEqual(conflictCard?.conflictsWith, ['T01']);
+
+      // Direct exported spawner calls resolve credentials from the environment when no override is passed.
+      writeFileSync(
+        join(ticketsRoot, 'todo', 'direct-T01-env.md'),
+        '# Direct — T01: Environment fallback\n\n- **Spec:** none\n- **Blocked by:** none\n',
+      );
+      const originalLs = process.env['ANTIGRAVITY_LS_ADDRESS'];
+      const originalCsrf = process.env['ANTIGRAVITY_CSRF_TOKEN'];
+      const originalProject = process.env['ANTIGRAVITY_PROJECT_ID'];
+      process.env['ANTIGRAVITY_LS_ADDRESS'] = `127.0.0.1:${agAddr.port}`;
+      process.env['ANTIGRAVITY_CSRF_TOKEN'] = 'csrf';
+      process.env['ANTIGRAVITY_PROJECT_ID'] = 'proj';
+      try {
+        const direct = await spawnTicketAgent({
+          config,
+          store: new TicketStore(config.ticketsRoot, config.projectName),
+          ticketId: 'direct-T01-env',
+        });
+        assert.equal(direct.ok, true);
+        assert.equal(direct.conversationId, 'conv-4');
+      } finally {
+        if (originalLs === undefined) delete process.env['ANTIGRAVITY_LS_ADDRESS'];
+        else process.env['ANTIGRAVITY_LS_ADDRESS'] = originalLs;
+        if (originalCsrf === undefined) delete process.env['ANTIGRAVITY_CSRF_TOKEN'];
+        else process.env['ANTIGRAVITY_CSRF_TOKEN'] = originalCsrf;
+        if (originalProject === undefined) delete process.env['ANTIGRAVITY_PROJECT_ID'];
+        else process.env['ANTIGRAVITY_PROJECT_ID'] = originalProject;
+      }
 
       // Dirty worktree blocks /api/handoff with HTTP 409 unless force=true or committed
       const wtAlpha = join(worktreesDir, 'wave-T01-alpha');
