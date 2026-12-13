@@ -146,7 +146,7 @@ export function inspectTicketWorktree(config: ProjectConfig, ticketId: string): 
 export function mergeAndCleanupWorktree(
   config: ProjectConfig,
   ticketId: string,
-): { ok: true; commit: string; baseBranch: string } | { ok: false; error: string } {
+): { ok: true; commit: string; baseBranch: string; warning?: string } | { ok: false; error: string } {
   const review = inspectTicketWorktree(config, ticketId);
   if (!review.exists) return { ok: false, error: 'Worktree not found' };
   if (!review.clean) {
@@ -162,26 +162,18 @@ export function mergeAndCleanupWorktree(
     return { ok: false, error: review.mergeError || 'Merge conflict detected' };
   }
 
+  let commit: string;
   try {
     execFileSync('git', ['merge', '--no-edit', review.branch], {
       cwd: config.repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+    commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       cwd: config.repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    execFileSync('git', ['worktree', 'remove', '--force', review.worktree], {
-      cwd: config.repoRoot,
-      stdio: 'ignore',
-    });
-    execFileSync('git', ['branch', '-d', review.branch], {
-      cwd: config.repoRoot,
-      stdio: 'ignore',
-    });
-    return { ok: true, commit, baseBranch: review.baseBranch };
   } catch (err) {
     const stderr = (err as { stderr?: Buffer | string }).stderr;
     return {
@@ -189,4 +181,30 @@ export function mergeAndCleanupWorktree(
       error: (stderr ? String(stderr).trim() : String(err)) || 'git merge failed',
     };
   }
+
+  const warnings: string[] = [];
+  try {
+    execFileSync('git', ['worktree', 'remove', '--force', review.worktree], {
+      cwd: config.repoRoot,
+      stdio: 'pipe',
+    });
+  } catch (err) {
+    const stderr = (err as { stderr?: Buffer | string }).stderr;
+    warnings.push(`worktree remove: ${(stderr ? String(stderr).trim() : String(err)) || 'failed'}`);
+  }
+  try {
+    execFileSync('git', ['branch', '-d', review.branch], {
+      cwd: config.repoRoot,
+      stdio: 'pipe',
+    });
+  } catch (err) {
+    const stderr = (err as { stderr?: Buffer | string }).stderr;
+    warnings.push(`branch delete: ${(stderr ? String(stderr).trim() : String(err)) || 'failed'}`);
+  }
+  return {
+    ok: true,
+    commit,
+    baseBranch: review.baseBranch,
+    ...(warnings.length > 0 ? { warning: warnings.join('; ') } : {}),
+  };
 }

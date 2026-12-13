@@ -92,7 +92,14 @@ test('server serves static UI, live logs, worktree protection, handoff loop, and
       assert.match(htmlText, /id="view-backlog"/);
       assert.match(htmlText, /id="log-panel"/);
       assert.equal((await fetch(`${handle.url}/styles.css`)).status, 200);
-      assert.equal((await fetch(`${handle.url}/app.js`)).status, 200);
+      const appRes = await fetch(`${handle.url}/app.ts`);
+      assert.equal(appRes.status, 200);
+      assert.match(appRes.headers.get('content-type') ?? '', /text\/javascript/);
+      const appBody = await appRes.text();
+      // Served to the browser as stripped JavaScript, not raw TypeScript.
+      assert.match(appBody, /function render/);
+      assert.doesNotMatch(appBody, /: HTMLElement/);
+      assert.doesNotMatch(appBody, /<T extends HTMLElement>/);
 
       // Spawn T01 in worktree
       const moveRes = await fetch(`${handle.url}/api/move`, {

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { initHostProject } from '../src/cli.ts';
+import { initHostProject } from '../src/cli/init.ts';
 
 const execFileAsync = promisify(execFile);
 const repoCwd = resolve(import.meta.dirname, '..');

@@ -140,27 +140,42 @@ export function serializeBacklogTicket(title: string): string {
   ].join('\n');
 }
 
+function applyUpsertFields(lines: string[], fields: Record<string, string | undefined>): void {
+  for (const [label, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    const prefix = `- **${label}:**`;
+    const formatted = `${prefix} \`${value}\``;
+    const existingIndex = lines.findIndex((line) => line.trimStart().startsWith(prefix));
+    if (existingIndex !== -1) {
+      lines[existingIndex] = formatted;
+    } else {
+      let insertAt = lines.findIndex((line) => line.startsWith('# '));
+      for (let i = insertAt + 1; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (trimmed.startsWith('- **')) {
+          insertAt = i;
+        } else if (trimmed !== '') {
+          break;
+        }
+      }
+      lines.splice(insertAt + 1, 0, formatted);
+    }
+  }
+}
+
+/** Inserts or updates multiple `- **Label:** \`value\`` fields in a single read/write pass. */
+export function upsertTicketFields(
+  filePath: string,
+  fields: Record<string, string | undefined>,
+): void {
+  const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
+  applyUpsertFields(lines, fields);
+  writeFileSync(filePath, lines.join('\n'), 'utf8');
+}
+
 /** Inserts or updates `- **Label:** \`value\`` in a ticket markdown file. */
 export function upsertTicketField(filePath: string, label: string, value: string): void {
-  const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
-  const prefix = `- **${label}:**`;
-  const formatted = `${prefix} \`${value}\``;
-  const existingIndex = lines.findIndex((line) => line.trimStart().startsWith(prefix));
-  if (existingIndex !== -1) {
-    lines[existingIndex] = formatted;
-  } else {
-    let insertAt = lines.findIndex((line) => line.startsWith('# '));
-    for (let i = insertAt + 1; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (trimmed.startsWith('- **')) {
-        insertAt = i;
-      } else if (trimmed !== '') {
-        break;
-      }
-    }
-    lines.splice(insertAt + 1, 0, formatted);
-  }
-  writeFileSync(filePath, lines.join('\n'), 'utf8');
+  upsertTicketFields(filePath, { [label]: value });
 }
 
 function normalizeScopePattern(pattern: string): string {
@@ -201,10 +216,10 @@ export function updateTicketEditableFields(
     criteria?: string[];
   },
 ): void {
+  const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
   if (patch.title !== undefined) {
     const cleanTitle = patch.title.trim().replace(/\r?\n/g, ' ');
     if (cleanTitle) {
-      const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
       const headingIdx = lines.findIndex((line) => line.startsWith('# '));
       if (headingIdx !== -1) {
         const existing = lines[headingIdx].slice(2).trim();
@@ -213,25 +228,20 @@ export function updateTicketEditableFields(
         if (match) lines[headingIdx] = `# ${match[1]}${cleanTitle}`;
         else if (backlogMatch) lines[headingIdx] = `# ${backlogMatch[1]}${cleanTitle}`;
         else lines[headingIdx] = `# ${cleanTitle}`;
-        writeFileSync(filePath, lines.join('\n'), 'utf8');
       }
     }
   }
-  if (patch.scope !== undefined) {
-    upsertTicketField(filePath, 'Scope', patch.scope.join(', '));
-  }
-  if (patch.blockedBy !== undefined) {
-    upsertTicketField(
-      filePath,
-      'Blocked by',
-      patch.blockedBy.length > 0 ? patch.blockedBy.join(', ') : 'none',
-    );
-  }
-  if (patch.model !== undefined) {
-    upsertTicketField(filePath, 'Model', patch.model.trim());
-  }
+  applyUpsertFields(lines, {
+    Scope: patch.scope !== undefined ? patch.scope.join(', ') : undefined,
+    'Blocked by':
+      patch.blockedBy !== undefined
+        ? patch.blockedBy.length > 0
+          ? patch.blockedBy.join(', ')
+          : 'none'
+        : undefined,
+    Model: patch.model !== undefined ? patch.model.trim() : undefined,
+  });
   if (patch.criteria !== undefined) {
-    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
     const start = lines.findIndex((item) => /^##\s+Acceptance Criteria\b/i.test(item.trim()));
     const bullets = patch.criteria.map((c) => `- ${c.trim()}`).filter((c) => c.length > 2);
     if (start !== -1) {
@@ -246,6 +256,6 @@ export function updateTicketEditableFields(
     } else {
       lines.push('', '## Acceptance Criteria', ...(bullets.length ? bullets : ['-']), '');
     }
-    writeFileSync(filePath, lines.join('\n'), 'utf8');
   }
+  writeFileSync(filePath, lines.join('\n'), 'utf8');
 }
