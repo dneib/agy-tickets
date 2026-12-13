@@ -52,14 +52,14 @@
       <button id="spawn-wave-btn" type="button" class="prune-btn">Spawn wave</button>
       <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">Auto-spawn: Off</button>
       <button id="notify-btn" type="button" class="prune-btn" aria-pressed="false">Alerts: Off</button>
-      <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">Logs <span id="logs-count" class="col-count">0</span> <kbd>O</kbd></button>
-      <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">⌘K</button>
+      <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">Logs <span id="logs-count" class="col-count">0</span></button>
+      <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">Palette</button>
       <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
       <div class="segmented" role="group" aria-label="View mode">
-        <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board <kbd>B</kbd></button>
-        <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List <kbd>L</kbd></button>
-        <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">Backlog <span id="backlog-count" class="col-count">0</span> <kbd>G</kbd></button>
-        <button id="view-graph" type="button" class="seg-btn" aria-pressed="false">Graph <kbd>D</kbd></button>
+        <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board</button>
+        <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List</button>
+        <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">Backlog <span id="backlog-count" class="col-count">0</span></button>
+        <button id="view-graph" type="button" class="seg-btn" aria-pressed="false">Graph</button>
       </div>
     </div>
   </header>
@@ -72,7 +72,6 @@
           <path d="M10.8 10.8L14 14" />
         </svg>
         <input id="filter" class="search-input" type="search" placeholder="Filter issues..." aria-label="Filter issues" />
-        <kbd class="search-kbd">/</kbd>
       </div>
       <div id="spec-pills" class="spec-pills" role="group" aria-label="Filter by spec"></div>
     </div>
@@ -104,7 +103,7 @@
       </div>
       <div class="tag-row">
         <button id="logs-clear" type="button" class="drawer-close">Clear</button>
-        <button id="logs-close" type="button" class="drawer-close">Close <kbd>O</kbd></button>
+        <button id="logs-close" type="button" class="drawer-close">Close</button>
       </div>
     </div>
     <div id="log-entries" class="log-entries mono"></div>
@@ -114,7 +113,7 @@
     <aside class="drawer">
       <div class="drawer-head">
         <span id="drawer-key" class="issue-key-wrap"></span>
-        <button id="drawer-close" type="button" class="drawer-close">Close <kbd>Esc</kbd></button>
+        <button id="drawer-close" type="button" class="drawer-close">Close</button>
       </div>
       <div id="drawer-body" class="drawer-body"></div>
     </aside>
