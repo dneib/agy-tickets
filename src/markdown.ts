@@ -55,7 +55,9 @@ function parseAcceptanceCriteria(lines: readonly string[]): string[] {
   if (start === -1) return [];
   const items: string[] = [];
   for (let i = start + 1; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
+    const line = lines[i];
+    if (line === undefined) continue;
+    const trimmed = line.trim();
     if (trimmed.startsWith('## ')) break;
     if (trimmed.startsWith('- ')) {
       items.push(
@@ -147,11 +149,14 @@ function applyUpsertFields(lines: string[], fields: Record<string, string | unde
     const formatted = `${prefix} \`${value}\``;
     const existingIndex = lines.findIndex((line) => line.trimStart().startsWith(prefix));
     if (existingIndex !== -1) {
-      lines[existingIndex] = formatted;
+      const existing = lines[existingIndex];
+      if (existing !== undefined) lines[existingIndex] = formatted;
     } else {
       let insertAt = lines.findIndex((line) => line.startsWith('# '));
       for (let i = insertAt + 1; i < lines.length; i++) {
-        const trimmed = lines[i].trim();
+        const line = lines[i];
+        if (line === undefined) continue;
+        const trimmed = line.trim();
         if (trimmed.startsWith('- **')) {
           insertAt = i;
         } else if (trimmed !== '') {
@@ -222,12 +227,15 @@ export function updateTicketEditableFields(
     if (cleanTitle) {
       const headingIdx = lines.findIndex((line) => line.startsWith('# '));
       if (headingIdx !== -1) {
-        const existing = lines[headingIdx].slice(2).trim();
-        const match = existing.match(/^(.*?\s*[—-]\s*T\d+:\s*).+$/i);
-        const backlogMatch = existing.match(/^(Backlog\s*[—-]\s*).+$/i);
-        if (match) lines[headingIdx] = `# ${match[1]}${cleanTitle}`;
-        else if (backlogMatch) lines[headingIdx] = `# ${backlogMatch[1]}${cleanTitle}`;
-        else lines[headingIdx] = `# ${cleanTitle}`;
+        const heading = lines[headingIdx];
+        if (heading !== undefined) {
+          const existing = heading.slice(2).trim();
+          const match = existing.match(/^(.*?\s*[—-]\s*T\d+:\s*).+$/i);
+          const backlogMatch = existing.match(/^(Backlog\s*[—-]\s*).+$/i);
+          if (match) lines[headingIdx] = `# ${match[1]}${cleanTitle}`;
+          else if (backlogMatch) lines[headingIdx] = `# ${backlogMatch[1]}${cleanTitle}`;
+          else lines[headingIdx] = `# ${cleanTitle}`;
+        }
       }
     }
   }
@@ -247,7 +255,8 @@ export function updateTicketEditableFields(
     if (start !== -1) {
       let end = lines.length;
       for (let i = start + 1; i < lines.length; i++) {
-        if (lines[i].trim().startsWith('## ')) {
+        const line = lines[i];
+        if (line !== undefined && line.trim().startsWith('## ')) {
           end = i;
           break;
         }

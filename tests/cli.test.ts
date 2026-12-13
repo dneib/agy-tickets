@@ -129,10 +129,12 @@ test('--review-spec derives paths, builds a read-only prompt, and formats JSON/p
 
     assert.equal(requests.length, 2);
     const request = requests[0];
+    assert.ok(request);
     assert.equal(request.url, '/product.v1.ConversationService/CreateConversation');
     assert.equal(request.body['model'], 'gemini-test');
     assert.deepEqual(request.body['tags'], ['spec-review']);
-    const prompt = (request.body['prompt'] as { text: string }[])[0].text;
+    const prompt = (request.body['prompt'] as { text: string }[])[0]?.text;
+    assert.ok(prompt);
     assert.match(prompt, /Follow \.agents\/skills\/spec-review\/SKILL\.md/);
     assert.match(prompt, /read-only/);
     assert.ok(prompt.includes(specPath));

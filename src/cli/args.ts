@@ -133,8 +133,10 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--ignore':
         if (next) {
+          const value = argv[++i];
+          if (!value) break;
           args.ignore.push(
-            ...argv[++i]
+            ...value
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean),
