@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
@@ -397,6 +397,30 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
         true,
       );
       assert.match(logged, /ticket\.finalize/);
+
+      // Cross-port loopback Origin header is blocked on state-changing POST requests
+      const badOriginRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://127.0.0.1:59999',
+        },
+        body: JSON.stringify({ autoSpawn: false }),
+      });
+      assert.equal(badOriginRes.status, 403);
+      assert.match(await badOriginRes.text(), /Cross-port origin blocked/);
+
+      // Moving a ticket file into in-progress/ on disk auto-spawns a worker when autoSpawn=true
+      writeFileSync(
+        join(ticketsRoot, 'todo', 'feat-T03-fs.md'),
+        '# Feature — T03: Disk move spawn\n\n- **Spec:** none\n- **Blocked by:** none\n',
+      );
+      renameSync(
+        join(ticketsRoot, 'todo', 'feat-T03-fs.md'),
+        join(ticketsRoot, 'in-progress', 'feat-T03-fs.md'),
+      );
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+      assert.equal(existsSync(join(worktreesDir, 'feat-T03-fs', '.git')), true);
     } finally {
       await handle.close();
     }

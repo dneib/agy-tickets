@@ -60,6 +60,10 @@ test('upsertTicketField inserts and updates metadata without clobbering body', (
     const out = readFileSync(file, 'utf8');
     assert.match(out, /- \*\*Branch:\*\* `ticket\/t-updated`/);
     assert.match(out, /## Acceptance Criteria/);
+
+    upsertTicketField(file, 'Branch', '');
+    const cleared = readFileSync(file, 'utf8');
+    assert.doesNotMatch(cleared, /- \*\*Branch:\*\*/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

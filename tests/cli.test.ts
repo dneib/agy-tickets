@@ -218,3 +218,22 @@ test('--review-spec reports missing Antigravity credentials without contacting a
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('CLI rejects missing flag values and non-positive numeric flags with usage text', async () => {
+  for (const badArgs of [
+    ['src/cli.ts', '--port', 'abc'],
+    ['src/cli.ts', '--timeout', '0'],
+    ['src/cli.ts', '--merge'],
+    ['src/cli.ts', '--review-spec', '--json'],
+  ]) {
+    await assert.rejects(
+      execFileAsync('node', badArgs, { cwd: repoCwd, encoding: 'utf8' }),
+      (error: unknown) => {
+        const err = error as { code?: number; stderr?: string };
+        assert.equal(err.code, 1);
+        assert.match(err.stderr ?? '', /Usage: agy-tickets/);
+        return true;
+      },
+    );
+  }
+});
