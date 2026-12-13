@@ -211,11 +211,14 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         body: JSON.stringify({ id: 'wave-T01-alpha' }),
       });
       assert.equal(dirtyHandoff.status, 409);
+      const dirtyBody = (await dirtyHandoff.json()) as { error: string; review?: WorktreeReview };
+      assert.equal(dirtyBody.review?.clean, false);
+      assert.deepEqual(dirtyBody.review?.dirtyFiles, ['?? alpha.txt']);
 
       // Commit in worktree, then review & merge via CLI
       execFileSync('git', ['add', 'alpha.txt'], { cwd: wtAlpha, stdio: 'ignore' });
       execFileSync('git', ['commit', '-m', 'feat: add alpha'], { cwd: wtAlpha, stdio: 'ignore' });
-      const review = inspectTicketWorktree(config, 'wave-T01-alpha');
+      const review = await inspectTicketWorktree(config, 'wave-T01-alpha');
       assert.equal(review.clean, true);
       assert.equal(review.aheadCount, 1);
       assert.equal(review.mergeable, true);
@@ -263,7 +266,7 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { config, port: handle.port },
       );
-      assert.ok((mcpTools?.['result'] as { tools: unknown[] }).tools.length >= 6);
+      assert.equal((mcpTools?.['result'] as { tools: unknown[] }).tools.length, 10);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',
@@ -276,11 +279,34 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
       assert.equal((mcpList?.['result'] as { isError?: boolean }).isError, undefined);
 
       // Cleanup wave-T03-beta worktree before tmp removal
-      ensureTicketWorktree(config, 'wave-T03-beta');
+      await ensureTicketWorktree(config, 'wave-T03-beta');
       const wtReview = (await (
         await fetch(`${handle.url}/api/review?id=wave-T03-beta`)
       ).json()) as WorktreeReview;
       assert.equal(wtReview.exists, true);
+
+      // Repo-scoped server discovery resolves running daemon without --port
+      const { stdout: autoStatusOut } = await execFileAsync(
+        'node',
+        [join(repoCwd, 'src', 'cli.ts'), '--status'],
+        { cwd: repoDir, encoding: 'utf8' },
+      );
+      assert.match(autoStatusOut, new RegExp(`RUNNING url=http://127\.0\.0\.1:${handle.port}`));
+
+      // MCP send_followup delivers a message to an active worker conversation
+      const mcpFollowup = await handleMcpRequest(
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: {
+            name: 'send_followup',
+            arguments: { id: 'wave-T03-beta', message: 'Please run npm test before handoff.' },
+          },
+        },
+        { config, port: handle.port },
+      );
+      assert.equal((mcpFollowup?.['result'] as { isError?: boolean }).isError, undefined);
     } finally {
       await handle.close();
     }

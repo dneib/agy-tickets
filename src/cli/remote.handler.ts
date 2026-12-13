@@ -1,56 +1,36 @@
-import { get as httpGet } from 'node:http';
-import type { DashboardSnapshot, HandoffEvent } from '../types.ts';
+import type { TicketClient } from '../client.ts';
 import type { CliArgs as ParsedCliArgs } from './args.ts';
 
-async function postJson<T>(url: string, body: unknown, label: string): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(`${label} HTTP ${res.status}: ${await res.text()}`);
-  }
-  return (await res.json()) as T;
-}
-
-export async function runStatus(args: ParsedCliArgs): Promise<void> {
-  try {
-    const res = await fetch(`http://127.0.0.1:${args.port}/api/tickets`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const snap = (await res.json()) as DashboardSnapshot;
+export async function runStatus(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const res = await client.status();
+  if (res.running && res.snapshot) {
+    const snap = res.snapshot;
     if (args.json) {
-      console.log(JSON.stringify({ running: true, port: args.port, ...snap }, null, 2));
+      console.log(JSON.stringify({ running: true, port: res.port, ...snap }, null, 2));
     } else {
       console.log(
-        `RUNNING url=http://127.0.0.1:${args.port} autoSpawn=${snap.automation.autoSpawn} antigravity=${snap.automation.antigravityReady} model=${snap.automation.model} backlog=${snap.counts.backlog} todo=${snap.counts.todo} inProgress=${snap.counts.inProgress} done=${snap.counts.done}`,
+        `RUNNING url=${res.url} autoSpawn=${snap.automation.autoSpawn} antigravity=${snap.automation.antigravityReady} model=${snap.automation.model} backlog=${snap.counts.backlog} todo=${snap.counts.todo} inProgress=${snap.counts.inProgress} done=${snap.counts.done}`,
       );
     }
-  } catch {
-    if (args.json) {
-      console.log(JSON.stringify({ running: false, port: args.port }, null, 2));
-    } else {
-      console.log(`STOPPED port=${args.port}`);
-    }
-    process.exitCode = 1;
+    return;
   }
+  if (args.json) {
+    console.log(JSON.stringify({ running: false, port: res.port }, null, 2));
+  } else {
+    console.log(`STOPPED port=${res.port}`);
+  }
+  process.exitCode = 1;
 }
 
-export async function runHandoff(args: ParsedCliArgs): Promise<void> {
+export async function runHandoff(args: ParsedCliArgs, client: TicketClient): Promise<void> {
   const status = args.blocked ? 'blocked' : 'ready';
-  const data = await postJson<DashboardSnapshot & { handoff?: HandoffEvent }>(
-    `http://127.0.0.1:${args.port}/api/handoff`,
-    {
-      id: args.handoffId,
-      commit: args.commit ?? '',
-      summary: args.summary ?? '',
-      status,
-      force: args.force,
-    },
-    'handoff',
-  );
+  const data = await client.handoff({
+    id: args.handoffId!,
+    commit: args.commit ?? '',
+    summary: args.summary ?? '',
+    status,
+    force: args.force,
+  });
   if (args.json) {
     console.log(JSON.stringify(data.handoff ?? data, null, 2));
   } else {
@@ -60,12 +40,8 @@ export async function runHandoff(args: ParsedCliArgs): Promise<void> {
   }
 }
 
-export async function runFinalize(args: ParsedCliArgs): Promise<void> {
-  const data = await postJson<DashboardSnapshot & { pruned?: string[] }>(
-    `http://127.0.0.1:${args.port}/api/finalize`,
-    { id: args.finalizeId, archive: !args.noArchive },
-    'finalize',
-  );
+export async function runFinalize(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const data = await client.finalize(args.finalizeId!, !args.noArchive);
   if (args.json) {
     console.log(JSON.stringify({ id: args.finalizeId, pruned: data.pruned ?? [] }, null, 2));
   } else {
@@ -75,32 +51,12 @@ export async function runFinalize(args: ParsedCliArgs): Promise<void> {
   }
 }
 
-export async function runWaitHandoff(args: ParsedCliArgs): Promise<void> {
-  const query = args.timeout ? `?timeout=${args.timeout}` : '';
-  const { status, body } = await new Promise<{ status: number; body: string }>(
-    (resolveReq, rejectReq) => {
-      const req = httpGet(`http://127.0.0.1:${args.port}/api/wait-handoff${query}`, (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () =>
-          resolveReq({
-            status: res.statusCode ?? 0,
-            body: Buffer.concat(chunks).toString('utf8'),
-          }),
-        );
-      });
-      req.setTimeout(0);
-      req.on('error', rejectReq);
-    },
-  );
-  if (status === 204) {
+export async function runWaitHandoff(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const evt = await client.waitHandoff(args.timeout);
+  if (!evt) {
     process.exitCode = 124;
     return;
   }
-  if (status < 200 || status >= 300) {
-    throw new Error(`wait-handoff HTTP ${status}: ${body}`);
-  }
-  const evt = JSON.parse(body) as HandoffEvent;
   if (args.json) {
     console.log(JSON.stringify(evt, null, 2));
   } else if (evt.reason === 'claim') {
@@ -112,17 +68,8 @@ export async function runWaitHandoff(args: ParsedCliArgs): Promise<void> {
   }
 }
 
-export async function runMerge(args: ParsedCliArgs): Promise<void> {
-  const data = await postJson<
-    DashboardSnapshot & {
-      merged?: { commit: string; baseBranch: string };
-      pruned?: string[];
-    }
-  >(
-    `http://127.0.0.1:${args.port}/api/merge`,
-    { id: args.mergeId, archive: !args.noArchive },
-    'merge',
-  );
+export async function runMerge(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const data = await client.merge(args.mergeId!, !args.noArchive);
   if (args.json) {
     console.log(
       JSON.stringify({ id: args.mergeId, merged: data.merged, pruned: data.pruned ?? [] }, null, 2),
@@ -134,14 +81,8 @@ export async function runMerge(args: ParsedCliArgs): Promise<void> {
   }
 }
 
-export async function runSpawnWave(args: ParsedCliArgs): Promise<void> {
-  const data = await postJson<
-    DashboardSnapshot & { spawned?: { ok: boolean; ticketId: string }[] }
-  >(
-    `http://127.0.0.1:${args.port}/api/spawn-wave`,
-    args.maxConcurrency ? { maxConcurrency: args.maxConcurrency } : {},
-    'spawn-wave',
-  );
+export async function runSpawnWave(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const data = await client.spawnWave(args.maxConcurrency);
   if (args.json) {
     console.log(JSON.stringify(data.spawned ?? [], null, 2));
   } else {

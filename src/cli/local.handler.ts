@@ -2,17 +2,20 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createConversation } from '../antigravity.ts';
+import type { TicketClient } from '../client.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { createLogger } from '../logger.ts';
 import { summarizeMetrics } from '../metrics.ts';
-import { TicketStore } from '../store.ts';
 import { waitForClaim } from '../watcher.ts';
-import type { ProjectConfig, WorktreeReview } from '../types.ts';
-import { inspectTicketWorktree } from '../worktree.ts';
+import type { ProjectConfig } from '../types.ts';
 import type { CliArgs } from './args.ts';
 import { initHostProject } from './init.ts';
 
-export async function runDoctor(args: CliArgs, config: ProjectConfig): Promise<void> {
+export async function runDoctor(
+  args: CliArgs,
+  config: ProjectConfig,
+  client: TicketClient,
+): Promise<void> {
   let gitVersion = 'missing';
   let mergeTreeOk = false;
   try {
@@ -23,15 +26,7 @@ export async function runDoctor(args: CliArgs, config: ProjectConfig): Promise<v
     mergeTreeOk = false;
   }
   const ag = resolveAntigravityConfig(undefined, config.model);
-  let serverRunning = false;
-  try {
-    const res = await fetch(`http://127.0.0.1:${args.port}/api/tickets`, {
-      signal: AbortSignal.timeout(1000),
-    });
-    serverRunning = res.ok;
-  } catch {
-    serverRunning = false;
-  }
+  const probe = await client.status();
   const report = {
     node: process.version,
     git: gitVersion,
@@ -41,8 +36,8 @@ export async function runDoctor(args: CliArgs, config: ProjectConfig): Promise<v
     antigravityEnv: Boolean(ag),
     model: config.model,
     maxConcurrency: config.maxConcurrency,
-    serverRunning,
-    port: args.port,
+    serverRunning: probe.running,
+    port: probe.port,
   };
   if (args.json) {
     console.log(JSON.stringify(report, null, 2));
@@ -55,19 +50,8 @@ export async function runDoctor(args: CliArgs, config: ProjectConfig): Promise<v
   }
 }
 
-export async function runReview(args: CliArgs, config: ProjectConfig): Promise<void> {
-  const reviewId = args.reviewId!;
-  let review: WorktreeReview;
-  try {
-    const res = await fetch(
-      `http://127.0.0.1:${args.port}/api/review?id=${encodeURIComponent(reviewId)}`,
-      { signal: AbortSignal.timeout(1500) },
-    );
-    if (!res.ok) throw new Error('HTTP error');
-    review = (await res.json()) as WorktreeReview;
-  } catch {
-    review = inspectTicketWorktree(config, reviewId);
-  }
+export async function runReview(args: CliArgs, client: TicketClient): Promise<void> {
+  const review = await client.review(args.reviewId!);
   if (args.json) {
     console.log(JSON.stringify(review, null, 2));
   } else {
@@ -142,9 +126,8 @@ export function runInit(args: CliArgs, config: ProjectConfig): void {
   }
 }
 
-export function runPrune(args: CliArgs, store: TicketStore): void {
-  const pruned = store.pruneCompleted();
-  const snapshot = store.scan();
+export async function runPrune(args: CliArgs, client: TicketClient): Promise<void> {
+  const { pruned, snapshot } = await client.prune();
   if (args.json) {
     console.log(JSON.stringify({ pruned, snapshot }, null, 2));
   } else {
@@ -157,8 +140,8 @@ export function runPrune(args: CliArgs, store: TicketStore): void {
   }
 }
 
-export function runOnce(args: CliArgs, store: TicketStore): void {
-  const snapshot = store.scan();
+export async function runOnce(args: CliArgs, client: TicketClient): Promise<void> {
+  const snapshot = await client.list();
   if (args.json) {
     console.log(JSON.stringify(snapshot, null, 2));
     return;

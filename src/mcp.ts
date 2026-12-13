@@ -1,7 +1,6 @@
 import { createInterface } from 'node:readline';
-import { TicketStore } from './store.ts';
-import type { ProjectConfig } from './types.ts';
-import { inspectTicketWorktree } from './worktree.ts';
+import { createTicketClient } from './client.ts';
+import type { ProjectConfig, TicketStatus } from './types.ts';
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -71,6 +70,42 @@ const MCP_TOOLS = [
       required: ['id'],
     },
   },
+  {
+    name: 'spawn_ticket',
+    description: 'Create an isolated git worktree and spawn an Antigravity worker for a ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, model: { type: 'string' } },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'spawn_wave',
+    description: 'Spawn a wave of unblocked, non-conflicting todo tickets up to maxConcurrency.',
+    inputSchema: {
+      type: 'object',
+      properties: { maxConcurrency: { type: 'number' } },
+    },
+  },
+  {
+    name: 'merge_ticket',
+    description:
+      'Merge a clean ticket branch into the base branch, clean up worktree, and archive.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, archive: { type: 'boolean' } },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'send_followup',
+    description: 'Send a follow-up message to an active or idle ticket agent conversation.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, message: { type: 'string' } },
+      required: ['id', 'message'],
+    },
+  },
 ];
 
 function textResult(data: unknown, isError = false): Record<string, unknown> {
@@ -85,7 +120,7 @@ function textResult(data: unknown, isError = false): Record<string, unknown> {
 /** Handles one JSON-RPC 2.0 MCP request against local store + optional dashboard HTTP API. */
 export async function handleMcpRequest(
   req: JsonRpcRequest,
-  ctx: { config: ProjectConfig; port: number },
+  ctx: { config: ProjectConfig; port?: number },
 ): Promise<Record<string, unknown> | null> {
   const method = req.method ?? '';
   if (req.id === undefined || method.startsWith('notifications/')) {
@@ -120,59 +155,71 @@ export async function handleMcpRequest(
 
   const toolName = typeof params['name'] === 'string' ? params['name'] : '';
   const args = (params['arguments'] as Record<string, unknown> | undefined) ?? {};
-  const store = new TicketStore(ctx.config.ticketsRoot, ctx.config.projectName);
-  const baseUrl = `http://127.0.0.1:${ctx.port}`;
+  const client = createTicketClient({
+    config: ctx.config,
+    ...(ctx.port !== undefined ? { port: ctx.port, portExplicit: true } : {}),
+  });
 
   try {
     if (toolName === 'list_tickets') {
-      return { jsonrpc: '2.0', id, result: textResult(store.scan()) };
+      return { jsonrpc: '2.0', id, result: textResult(await client.list()) };
     }
     if (toolName === 'create_backlog') {
       const title = typeof args['title'] === 'string' ? args['title'] : '';
-      const created = store.createBacklog(title);
+      const created = await client.createBacklog(title);
       if (!created) return { jsonrpc: '2.0', id, result: textResult('Title required', true) };
       return { jsonrpc: '2.0', id, result: textResult(created) };
     }
     if (toolName === 'move_ticket') {
       const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
       const to = typeof args['to'] === 'string' ? args['to'] : '';
-      const res = await fetch(`${baseUrl}/api/move`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: ticketId, to }),
-        signal: AbortSignal.timeout(2000),
-      }).catch(() => null);
-      if (res?.ok) return { jsonrpc: '2.0', id, result: textResult(await res.json()) };
-      const moved = store.move(ticketId, to as 'backlog' | 'todo' | 'in-progress' | 'done');
-      if (!moved)
+      const moved = await client.move(ticketId, to as TicketStatus);
+      if (!moved) {
         return { jsonrpc: '2.0', id, result: textResult('Ticket or status invalid', true) };
+      }
       return { jsonrpc: '2.0', id, result: textResult(moved) };
     }
     if (toolName === 'review_ticket') {
       const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: textResult(inspectTicketWorktree(ctx.config, ticketId)),
-      };
+      return { jsonrpc: '2.0', id, result: textResult(await client.review(ticketId)) };
     }
     if (toolName === 'handoff_ticket') {
-      const res = await fetch(`${baseUrl}/api/handoff`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(args),
+      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
+      const result = await client.handoff({
+        id: ticketId,
+        ...(typeof args['commit'] === 'string' ? { commit: args['commit'] } : {}),
+        ...(typeof args['summary'] === 'string' ? { summary: args['summary'] } : {}),
+        ...(args['status'] === 'blocked' || args['status'] === 'ready'
+          ? { status: args['status'] }
+          : {}),
+        ...(typeof args['force'] === 'boolean' ? { force: args['force'] } : {}),
       });
-      const text = await res.text();
-      return { jsonrpc: '2.0', id, result: textResult(text, !res.ok) };
+      return { jsonrpc: '2.0', id, result: textResult(result) };
     }
     if (toolName === 'finalize_ticket') {
-      const res = await fetch(`${baseUrl}/api/finalize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(args),
-      });
-      const text = await res.text();
-      return { jsonrpc: '2.0', id, result: textResult(text, !res.ok) };
+      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
+      const archive = typeof args['archive'] === 'boolean' ? args['archive'] : true;
+      return { jsonrpc: '2.0', id, result: textResult(await client.finalize(ticketId, archive)) };
+    }
+    if (toolName === 'spawn_ticket') {
+      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
+      const model = typeof args['model'] === 'string' ? args['model'] : undefined;
+      return { jsonrpc: '2.0', id, result: textResult(await client.spawn(ticketId, model)) };
+    }
+    if (toolName === 'spawn_wave') {
+      const maxConcurrency =
+        typeof args['maxConcurrency'] === 'number' ? args['maxConcurrency'] : undefined;
+      return { jsonrpc: '2.0', id, result: textResult(await client.spawnWave(maxConcurrency)) };
+    }
+    if (toolName === 'merge_ticket') {
+      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
+      const archive = typeof args['archive'] === 'boolean' ? args['archive'] : true;
+      return { jsonrpc: '2.0', id, result: textResult(await client.merge(ticketId, archive)) };
+    }
+    if (toolName === 'send_followup') {
+      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
+      const message = typeof args['message'] === 'string' ? args['message'] : '';
+      return { jsonrpc: '2.0', id, result: textResult(await client.followup(ticketId, message)) };
     }
     return { jsonrpc: '2.0', id, result: textResult(`Unknown tool: ${toolName}`, true) };
   } catch (err) {
@@ -185,7 +232,7 @@ export async function handleMcpRequest(
 }
 
 /** Runs a newline-delimited JSON-RPC 2.0 MCP server on stdin/stdout. */
-export function startMcpServer(ctx: { config: ProjectConfig; port: number }): void {
+export function startMcpServer(ctx: { config: ProjectConfig; port?: number }): void {
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on('line', (line) => {
     const trimmed = line.trim();
@@ -195,12 +242,15 @@ export function startMcpServer(ctx: { config: ProjectConfig; port: number }): vo
       parsed = JSON.parse(trimmed) as JsonRpcRequest;
     } catch {
       process.stdout.write(
-        `${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`,
+        `${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}
+`,
       );
       return;
     }
     void handleMcpRequest(parsed, ctx).then((reply) => {
-      if (reply) process.stdout.write(`${JSON.stringify(reply)}\n`);
+      if (reply)
+        process.stdout.write(`${JSON.stringify(reply)}
+`);
     });
   });
 }

@@ -7,9 +7,11 @@ export interface CliArgs {
   waitClaim: boolean;
   waitHandoff: boolean;
   autoSpawn: boolean;
+  autoSpawnExplicit: boolean;
   quiet: boolean;
   json: boolean;
   port: number;
+  portExplicit: boolean;
   timeout?: number;
   ignore: string[];
   model?: string;
@@ -47,9 +49,11 @@ export function parseCliArgs(argv: string[]): CliArgs {
     waitClaim: false,
     waitHandoff: false,
     autoSpawn: false,
+    autoSpawnExplicit: false,
     quiet: false,
     json: false,
     port: 4310,
+    portExplicit: false,
     ignore: [],
     spawnWave: false,
     metrics: false,
@@ -104,6 +108,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--auto-spawn':
         args.autoSpawn = true;
+        args.autoSpawnExplicit = true;
         break;
       case '--spawn-wave':
         args.spawnWave = true;
@@ -138,6 +143,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--port':
         args.port = requirePositiveNumber('--port', next);
+        args.portExplicit = true;
         i++;
         break;
       case '--timeout':

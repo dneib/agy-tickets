@@ -103,3 +103,30 @@ export async function archiveConversation(
     return false;
   }
 }
+
+export async function sendConversationMessage(
+  agConfig: AntigravityConfig,
+  conversationId: string,
+  text: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `http://${agConfig.lsAddress}/product.v1.ConversationService/SendMessage`,
+      {
+        method: 'POST',
+        headers: agHeaders(agConfig.csrfToken),
+        body: JSON.stringify({
+          conversationId,
+          prompt: [{ text }],
+        }),
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (!res.ok) {
+      return { ok: false, error: `SendMessage HTTP ${res.status}: ${await res.text()}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

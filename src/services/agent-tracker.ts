@@ -14,6 +14,7 @@ interface CachedAgentState {
 export class AgentTracker {
   private readonly cache = new Map<string, CachedAgentState>();
   private readonly lastRunStates = new Map<string, AgentRunState>();
+  private readonly staleAlertedConversations = new Set<string>();
 
   shouldTrack(t: { conversationId: string; handoff: string; status: TicketStatus }): boolean {
     return Boolean(
@@ -60,6 +61,10 @@ export class AgentTracker {
     getTickets: () => TicketSummary[],
     logger: Logger,
     onStateChange: () => void,
+    options?: {
+      staleMinutes?: number;
+      onStaleAgent?: (ticket: TicketSummary, idleMinutes: number) => void;
+    },
   ): () => void {
     if (intervalMs <= 0) return () => {};
     const timer = setInterval(() => {
@@ -78,6 +83,27 @@ export class AgentTracker {
           if (prevState !== undefined && prevState !== info.state) {
             logger.log('agent.state', { ticket: ticket.id, from: prevState, to: info.state });
             onStateChange();
+          }
+          if (info.state === 'running') {
+            this.staleAlertedConversations.delete(ticket.conversationId);
+          } else if (
+            info.state === 'idle' &&
+            ticket.status === 'in-progress' &&
+            !ticket.handoff &&
+            options?.staleMinutes &&
+            options.staleMinutes > 0 &&
+            options.onStaleAgent &&
+            !this.staleAlertedConversations.has(ticket.conversationId)
+          ) {
+            const refIso = info.updateTime || ticket.spawnedAt;
+            const refMs = refIso ? Date.parse(refIso) : Number.NaN;
+            if (!Number.isNaN(refMs)) {
+              const idleMinutes = Math.floor((Date.now() - refMs) / 60_000);
+              if (idleMinutes >= options.staleMinutes) {
+                this.staleAlertedConversations.add(ticket.conversationId);
+                options.onStaleAgent(ticket, idleMinutes);
+              }
+            }
           }
         });
       }

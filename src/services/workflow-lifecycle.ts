@@ -1,9 +1,6 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { archiveConversation } from '../antigravity.ts';
 import { ServiceError } from '../errors.ts';
 import { appendMetric } from '../metrics.ts';
-import { upsertTicketFields } from '../markdown.ts';
 import type { DashboardSnapshot, HandoffEvent } from '../types.ts';
 import { inspectTicketWorktree, mergeAndCleanupWorktree } from '../worktree.ts';
 import type { HandoffInput, WorkflowContext } from './workflow.types.ts';
@@ -26,7 +23,7 @@ export class WorkflowLifecycleService {
     }
   > {
     const ticket = requireTicket(this.context.store, id);
-    const merged = mergeAndCleanupWorktree(this.context.config, id);
+    const merged = await mergeAndCleanupWorktree(this.context.config, id);
     if (!merged.ok) {
       throw new ServiceError(409, merged.error);
     }
@@ -34,13 +31,10 @@ export class WorkflowLifecycleService {
     if (shouldArchive && ticket.conversationId && ag) {
       await archiveConversation(ag, ticket.conversationId);
     }
-    const ticketPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
-    if (existsSync(ticketPath)) {
-      upsertTicketFields(ticketPath, {
-        'Implemented in': merged.commit,
-        Handoff: 'merged',
-      });
-    }
+    this.context.store.updateTicketRuntime(ticket.id, {
+      implementedIn: merged.commit,
+      handoff: 'merged',
+    });
     this.context.knownInProgress.delete(ticket.id);
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
@@ -71,21 +65,18 @@ export class WorkflowLifecycleService {
   async handoff(input: HandoffInput): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
     const ticket = requireTicket(this.context.store, input.id);
     if (input.status === 'ready' && ticket.worktree && !input.force) {
-      const review = inspectTicketWorktree(this.context.config, ticket.id);
+      const review = await inspectTicketWorktree(this.context.config, ticket.id);
       if (review.exists && (!review.clean || review.aheadCount === 0)) {
         const reason = !review.clean
           ? `Worktree has ${review.dirtyFiles.length} uncommitted change(s) — commit first or pass force`
           : `Branch ${review.branch} has no commits ahead of ${review.baseBranch} — commit first or pass force`;
-        throw new ServiceError(409, reason);
+        throw new ServiceError(409, reason, { review });
       }
     }
-    const currentPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
-    if (existsSync(currentPath)) {
-      upsertTicketFields(currentPath, {
-        ...(input.status === 'ready' && input.commit ? { 'Implemented in': input.commit } : {}),
-        Handoff: input.status,
-      });
-    }
+    this.context.store.updateTicketRuntime(ticket.id, {
+      ...(input.status === 'ready' && input.commit ? { implementedIn: input.commit } : {}),
+      handoff: input.status,
+    });
     if (input.status === 'ready' && ticket.status !== 'done') {
       this.context.knownInProgress.delete(ticket.id);
       this.context.store.move(ticket.id, 'done', true);
@@ -129,10 +120,7 @@ export class WorkflowLifecycleService {
     if (shouldArchive && ticket.conversationId && ag) {
       await archiveConversation(ag, ticket.conversationId);
     }
-    const ticketPath = join(this.context.config.ticketsRoot, ticket.status, `${ticket.id}.md`);
-    if (existsSync(ticketPath)) {
-      upsertTicketFields(ticketPath, { Handoff: 'merged' });
-    }
+    this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged' });
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }

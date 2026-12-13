@@ -15,9 +15,13 @@ import {
   STATUSES,
   type DashboardAutomation,
   type DashboardSnapshot,
+  type PersistedRuntimeState,
+  type TicketRuntimeState,
   type TicketStatus,
   type TicketSummary,
 } from './types.ts';
+
+const STATE_FILE = '.agy-tickets-state.json';
 
 interface CachedTicketEntry {
   mtimeMs: number;
@@ -61,6 +65,64 @@ export class TicketStore {
     this.projectName = projectName || basename(resolve(this.ticketsRoot, '../..')) || 'Project';
   }
 
+  readRuntimeState(): PersistedRuntimeState {
+    const statePath = join(this.ticketsRoot, STATE_FILE);
+    if (!existsSync(statePath)) return { tickets: {} };
+    try {
+      const parsed = JSON.parse(readFileSync(statePath, 'utf8')) as Partial<PersistedRuntimeState>;
+      return {
+        ...(parsed.automation ? { automation: parsed.automation } : {}),
+        tickets: parsed.tickets && typeof parsed.tickets === 'object' ? parsed.tickets : {},
+      };
+    } catch {
+      return { tickets: {} };
+    }
+  }
+
+  private writeRuntimeState(state: PersistedRuntimeState): void {
+    mkdirSync(this.ticketsRoot, { recursive: true });
+    const statePath = join(this.ticketsRoot, STATE_FILE);
+    const tmpPath = `${statePath}.${process.pid}.tmp`;
+    writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+    renameSync(tmpPath, statePath);
+  }
+
+  updateTicketRuntime(ticketId: string, patch: Partial<TicketRuntimeState>): void {
+    const state = this.readRuntimeState();
+    const current: TicketRuntimeState = { ...(state.tickets[ticketId] ?? {}) };
+    for (const [key, val] of Object.entries(patch) as [
+      keyof TicketRuntimeState,
+      string | undefined,
+    ][]) {
+      if (val === undefined) continue;
+      if (val === '') delete current[key];
+      else current[key] = val;
+    }
+    if (Object.keys(current).length === 0) {
+      delete state.tickets[ticketId];
+    } else {
+      state.tickets[ticketId] = current;
+    }
+    this.writeRuntimeState(state);
+  }
+
+  deleteTicketRuntime(ticketId: string): void {
+    const state = this.readRuntimeState();
+    if (!state.tickets[ticketId]) return;
+    delete state.tickets[ticketId];
+    this.writeRuntimeState(state);
+  }
+
+  getAutomationState(): { autoSpawn?: boolean; model?: string } {
+    return this.readRuntimeState().automation ?? {};
+  }
+
+  updateAutomationState(patch: { autoSpawn?: boolean; model?: string }): void {
+    const state = this.readRuntimeState();
+    state.automation = { ...(state.automation ?? {}), ...patch };
+    this.writeRuntimeState(state);
+  }
+
   scan(automation: DashboardAutomation = DEFAULT_AUTOMATION): DashboardSnapshot {
     const rawTickets: Omit<TicketSummary, 'blocked'>[] = [];
     const seenPaths = new Set<string>();
@@ -92,15 +154,27 @@ export class TicketStore {
       if (!seenPaths.has(key)) this.fileCache.delete(key);
     }
 
+    const runtime = this.readRuntimeState();
     const doneIds = new Set(
       rawTickets.filter((item) => item.status === 'done').map((item) => item.id),
     );
-    const tickets: TicketSummary[] = rawTickets.map((item) => ({
-      ...item,
-      blocked:
-        (item.status === 'todo' || item.status === 'backlog') &&
-        item.blockedBy.some((dep) => !doneIds.has(dep)),
-    }));
+    const tickets: TicketSummary[] = rawTickets.map((item) => {
+      const rt = runtime.tickets[item.id];
+      return {
+        ...item,
+        model: rt?.model ?? item.model,
+        implementedIn: rt?.implementedIn ?? item.implementedIn,
+        branch: rt?.branch ?? item.branch,
+        worktree: rt?.worktree ?? item.worktree,
+        conversationId: rt?.conversationId ?? item.conversationId,
+        spawnerId: rt?.spawnerId ?? item.spawnerId,
+        spawnedAt: rt?.spawnedAt ?? item.spawnedAt,
+        handoff: rt?.handoff ?? item.handoff,
+        blocked:
+          (item.status === 'todo' || item.status === 'backlog') &&
+          item.blockedBy.some((dep) => !doneIds.has(dep)),
+      };
+    });
 
     const backlog = tickets.filter((item) => item.status === 'backlog').length;
     const todo = tickets.filter((item) => item.status === 'todo').length;
@@ -135,6 +209,7 @@ export class TicketStore {
       if (existsSync(filePath)) {
         unlinkSync(filePath);
         this.fileCache.delete(filePath);
+        this.deleteTicketRuntime(ticket.id);
         pruned.push(ticket.id);
       }
     }

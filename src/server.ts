@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { removeServerDiscovery, writeServerDiscovery } from './client.ts';
 import { loadProjectConfig } from './config.ts';
 import { ServiceError } from './errors.ts';
 import { createDashboardRoutes } from './http/dashboard-routes.ts';
@@ -64,6 +65,7 @@ export async function startDashboardServer(options: {
     },
   };
 
+  const savedAutomation = store.getAutomationState();
   const workflow = new WorkflowService({
     config,
     store,
@@ -71,8 +73,8 @@ export async function startDashboardServer(options: {
     sse,
     handoffBus,
     logger,
-    autoSpawn: Boolean(options.autoSpawn),
-    selectedModel: options.model ?? config.model,
+    autoSpawn: options.autoSpawn ?? savedAutomation.autoSpawn ?? false,
+    selectedModel: options.model ?? savedAutomation.model ?? config.model,
     antigravityOverride: options.antigravity,
   });
 
@@ -85,6 +87,10 @@ export async function startDashboardServer(options: {
     () => store.scan().tickets,
     logger,
     () => void workflow.broadcast(),
+    {
+      staleMinutes: config.staleMinutes,
+      onStaleAgent: (ticket, idleMinutes) => workflow.notifyStaleAgent(ticket, idleMinutes),
+    },
   );
 
   const routes = createDashboardRoutes({ workflow, config, sse, handoffBus, logger });
@@ -105,7 +111,16 @@ export async function startDashboardServer(options: {
         .catch((err) => {
           if (res.headersSent) return;
           if (err instanceof ServiceError) {
-            res.writeHead(err.status).end(err.message);
+            if (err.details) {
+              res
+                .writeHead(err.status, {
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'Cache-Control': 'no-store',
+                })
+                .end(JSON.stringify({ error: err.message, ...err.details }));
+            } else {
+              res.writeHead(err.status).end(err.message);
+            }
           } else {
             res.writeHead(500).end(err instanceof Error ? err.message : 'Internal server error');
           }
@@ -132,6 +147,12 @@ export async function startDashboardServer(options: {
   const address = server.address();
   actualPort = typeof address === 'object' && address ? address.port : actualPort;
   const actualUrl = `http://127.0.0.1:${actualPort}`;
+  writeServerDiscovery(config.ticketsRoot, {
+    pid: process.pid,
+    port: actualPort,
+    url: actualUrl,
+    startedAt: new Date().toISOString(),
+  });
   workflow.setDashboardUrl(actualUrl);
   logger.log('server.start', {
     url: actualUrl,
@@ -144,6 +165,7 @@ export async function startDashboardServer(options: {
     new Promise((resolvePromise) => {
       stopWatching();
       stopPolling();
+      removeServerDiscovery(config.ticketsRoot, process.pid);
       handoffBus.close();
       sse.close();
       server.close(() => {

@@ -84,6 +84,22 @@ test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec
     const finishDownstream = store.move('downstream-T01-ui', 'done');
     assert.deepEqual(finishDownstream?.pruned, ['downstream-T01-ui', 'upstream-T01-core']);
 
+    // Runtime state persists execution bindings and automation settings without mutating markdown
+    store.updateAutomationState({ autoSpawn: true, model: 'gemini-4-neon-high' });
+    assert.deepEqual(store.getAutomationState(), {
+      autoSpawn: true,
+      model: 'gemini-4-neon-high',
+    });
+    store.updateTicketRuntime('backlog-future-idea', {
+      branch: 'ticket/backlog-future-idea',
+      conversationId: 'conv-rt-1',
+      handoff: 'ready',
+    });
+    const rtScan = store.scan().tickets.find((t) => t.id === 'backlog-future-idea');
+    assert.equal(rtScan?.branch, 'ticket/backlog-future-idea');
+    assert.equal(rtScan?.conversationId, 'conv-rt-1');
+    assert.equal(rtScan?.handoff, 'ready');
+
     // Path traversal check
     assert.equal(readSpecDocument(tmp, specs, 'docs/specs/demo.md'), '# Demo Spec\n');
     assert.equal(readSpecDocument(tmp, specs, '../package.json'), null);

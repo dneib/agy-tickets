@@ -48,7 +48,8 @@ export function createDashboardRoutes({
     ],
     [
       'GET /api/review',
-      (_req, res, url) => sendJson(res, 200, workflow.review(url.searchParams.get('id') ?? '')),
+      async (_req, res, url) =>
+        sendJson(res, 200, await workflow.review(url.searchParams.get('id') ?? '')),
     ],
     [
       'POST /api/merge',
@@ -134,6 +135,15 @@ export function createDashboardRoutes({
         const body = await readJsonBody(req);
         const title = typeof body['title'] === 'string' ? body['title'] : '';
         sendJson(res, 201, await workflow.createBacklog(title));
+      },
+    ],
+    [
+      'POST /api/followup',
+      async (req, res) => {
+        const body = await readJsonBody(req);
+        const id = typeof body['id'] === 'string' ? body['id'] : '';
+        const message = typeof body['message'] === 'string' ? body['message'] : '';
+        sendJson(res, 200, await workflow.sendFollowup(id, message));
       },
     ],
     [
