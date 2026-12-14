@@ -421,6 +421,22 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       );
       await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
       assert.equal(existsSync(join(worktreesDir, 'feat-T03-fs', '.git')), true);
+
+      // /api/followup rejects missing message with 400 and delivers valid message to conversation
+      const badFollowup = await fetch(`${handle.url}/api/followup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T03-fs', message: '   ' }),
+      });
+      assert.equal(badFollowup.status, 400);
+
+      const goodFollowup = await fetch(`${handle.url}/api/followup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T03-fs', message: 'Check edge cases' }),
+      });
+      assert.equal(goodFollowup.status, 200);
+      assert.deepEqual(await goodFollowup.json(), { ok: true, conversationId: 'conv-abc-999' });
     } finally {
       await handle.close();
     }

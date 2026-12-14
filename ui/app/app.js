@@ -8,6 +8,7 @@ import {
     saveTicketEditsApi,
     spawnAgentApi,
     spawnWaveApi,
+    sendFollowupApi,
     triggerManualHandoffApi,
     updateConfigApi,
 } from '../api/api.js';
@@ -142,7 +143,11 @@ function maybeNotify(entry) {
         Notification.permission !== 'granted'
     )
         return;
-    if (entry.event === 'agent.handoff') {
+    if (entry.event === 'agent.handoff' && entry.fields['reason'] === 'stale') {
+        new Notification('Stale Agent Alert: ' + (entry.fields['ticket'] || ''), {
+            body: 'Agent idle past stale threshold without handoff',
+        });
+    } else if (entry.event === 'agent.handoff') {
         new Notification('Ticket Handoff: ' + (entry.fields['ticket'] || ''), {
             body:
                 'Reason: ' +
@@ -245,6 +250,14 @@ async function saveTicketEdits(id, patch) {
         showToast('Update failed: ' + result.error, true);
     }
 }
+async function sendFollowup(id, message) {
+    const result = await sendFollowupApi(id, message);
+    if (result.ok) {
+        showToast('Sent follow-up to ' + id);
+    } else {
+        showToast('Follow-up failed: ' + result.error, true);
+    }
+}
 async function triggerManualHandoff(id) {
     const result = await triggerManualHandoffApi(id);
     if (result.ok) {
@@ -285,6 +298,7 @@ function drawDrawer() {
         reviewCache,
         actions: {
             spawnAgent,
+            sendFollowup,
             triggerManualHandoff,
             mergeTicketWorktree,
             saveTicketEdits,
@@ -535,7 +549,12 @@ connectEvents({
     onLog: (entry) => {
         appendLogEntry(entry, true);
         maybeNotify(entry);
-        if (entry.event === 'agent.handoff' || entry.event === 'fs.change') {
+        if (
+            entry.event === 'agent.handoff' ||
+            entry.event === 'ticket.merge' ||
+            entry.event === 'ticket.finalize' ||
+            entry.event === 'fs.change'
+        ) {
             const ticketId = entry.fields['ticket'];
             if (typeof ticketId === 'string') reviewCache.delete(ticketId);
             else reviewCache.clear();

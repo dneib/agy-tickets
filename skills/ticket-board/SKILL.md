@@ -41,3 +41,4 @@ node tools/agy-tickets/src/cli.ts --finalize <id>
 ```
 
 - **`HANDOFF <id> ... reason=blocked`**: Report the blocker summary to the user and re-arm `--wait`.
+- **`HANDOFF <id> ... reason=stale`**: The worker has been idle past `staleMinutes` without calling `--handoff`. Inspect `--review <id>` or send a follow-up via `POST /api/followup` / MCP `send_followup`, then re-arm `--wait`.

@@ -61,6 +61,11 @@ export async function loadSpecTextApi(specPath) {
     specCache.set(specPath, text);
     return text;
 }
+export async function sendFollowupApi(id, message) {
+    const res = await postJson('/api/followup', { id, message });
+    if (!res.ok) return { ok: false, error: await res.text() };
+    return { ok: true, data: await res.json() };
+}
 export async function fetchMetricsApi() {
     const res = await fetch('/api/metrics');
     return res.ok ? await res.json() : null;

@@ -34,6 +34,7 @@ export class WorkflowLifecycleService {
     this.context.store.updateTicketRuntime(ticket.id, {
       implementedIn: merged.commit,
       handoff: 'merged',
+      staleAlertedAt: '',
     });
     this.context.knownInProgress.delete(ticket.id);
     if (ticket.status !== 'done') {
@@ -120,7 +121,7 @@ export class WorkflowLifecycleService {
     if (shouldArchive && ticket.conversationId && ag) {
       await archiveConversation(ag, ticket.conversationId);
     }
-    this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged' });
+    this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged', staleAlertedAt: '' });
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }

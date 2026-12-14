@@ -41,6 +41,9 @@ export class WorkflowStateService {
       if (targetStatus === 'in-progress') this.context.knownInProgress.delete(id);
       throw new ServiceError(404, 'Ticket not found');
     }
+    if (moved.movedFrom === 'in-progress' && targetStatus !== 'in-progress') {
+      this.context.store.updateTicketRuntime(id, { staleAlertedAt: '' });
+    }
 
     this.context.logger.log('ticket.move', {
       ticket: id,
