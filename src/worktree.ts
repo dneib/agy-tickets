@@ -142,7 +142,7 @@ export async function inspectTicketWorktree(
   } catch (err) {
     const stderr = (err as { stderr?: Buffer | string; stdout?: Buffer | string }).stderr;
     const stdout = (err as { stdout?: Buffer | string }).stdout;
-    const msg = `${stdout ?? ''}\n${stderr ?? ''}`.trim();
+    const msg = `${stdout?.toString() ?? ''}\n${stderr?.toString() ?? ''}`.trim();
     mergeError = msg.split(/\r?\n/).slice(0, 3).join(' | ') || 'Merge conflict detected';
   }
 

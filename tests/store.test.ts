@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readSpecDocument, TicketStore } from '../src/store.ts';
 
-test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec security', () => {
+void test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec security', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-store-'));
   try {
     const root = join(tmp, 'docs', 'tickets');

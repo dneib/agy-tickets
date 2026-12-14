@@ -11,7 +11,7 @@ import { initHostProject } from '../src/cli/init.ts';
 const execFileAsync = promisify(execFile);
 const repoCwd = resolve(import.meta.dirname, '..');
 
-test('initHostProject links spec-review and preserves a host override', () => {
+void test('initHostProject links spec-review and preserves a host override', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-init-'));
   try {
     const linkedRepo = join(tmp, 'linked');
@@ -40,7 +40,7 @@ test('initHostProject links spec-review and preserves a host override', () => {
   }
 });
 
-test('--review-spec fails cleanly when the spec file does not exist', async () => {
+void test('--review-spec fails cleanly when the spec file does not exist', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-missing-'));
   try {
     await assert.rejects(
@@ -61,7 +61,7 @@ test('--review-spec fails cleanly when the spec file does not exist', async () =
   }
 });
 
-test('--review-spec derives paths, builds a read-only prompt, and formats JSON/plain output', async () => {
+void test('--review-spec derives paths, builds a read-only prompt, and formats JSON/plain output', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-review-'));
   const requests: { body: Record<string, unknown>; url?: string }[] = [];
   const mockAg = createServer((req, res) => {
@@ -141,7 +141,7 @@ test('--review-spec derives paths, builds a read-only prompt, and formats JSON/p
   }
 });
 
-test('--review-spec reports an exhausted mocked Antigravity quota without a live session', async () => {
+void test('--review-spec reports an exhausted mocked Antigravity quota without a live session', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-quota-'));
   const mockAg = createServer((_req, res) => {
     res.writeHead(429, { 'Content-Type': 'text/plain' });
@@ -189,7 +189,7 @@ test('--review-spec reports an exhausted mocked Antigravity quota without a live
   }
 });
 
-test('--review-spec reports missing Antigravity credentials without contacting a backend', async () => {
+void test('--review-spec reports missing Antigravity credentials without contacting a backend', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-no-credentials-'));
   try {
     const repoDir = join(tmp, 'repo');
@@ -219,7 +219,7 @@ test('--review-spec reports missing Antigravity credentials without contacting a
   }
 });
 
-test('CLI rejects missing flag values and non-positive numeric flags with usage text', async () => {
+void test('CLI rejects missing flag values and non-positive numeric flags with usage text', async () => {
   for (const badArgs of [
     ['src/cli.ts', '--port', 'abc'],
     ['src/cli.ts', '--timeout', '0'],

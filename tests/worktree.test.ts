@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadProjectConfig } from '../src/config.ts';
 import { ensureTicketWorktree, mergeAndCleanupWorktree } from '../src/worktree.ts';
 
-test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', async () => {
+void test('ensureTicketWorktree creates and idempotently reuses isolated ticket worktrees', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-wt-'));
   try {
     const repoDir = join(tmp, 'repo');
