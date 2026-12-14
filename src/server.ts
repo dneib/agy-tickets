@@ -118,7 +118,7 @@ export async function startDashboardServer(options: {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'no-store',
               })
-              .end(JSON.stringify({ error: err.message, ...(err.details ?? {}) }));
+              .end(JSON.stringify({ error: err.message, ...err.details }));
           } else {
             res.writeHead(500).end(err instanceof Error ? err.message : 'Internal server error');
           }

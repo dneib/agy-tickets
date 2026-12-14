@@ -10,7 +10,7 @@ import {
   upsertTicketField,
 } from '../src/markdown.ts';
 
-test('parseTicketMarkdown extracts metadata, braced scopes, and criteria', () => {
+void test('parseTicketMarkdown extracts metadata, braced scopes, and criteria', () => {
   const md = [
     '# Demo Spec — T01: First ticket',
     '',
@@ -34,7 +34,7 @@ test('parseTicketMarkdown extracts metadata, braced scopes, and criteria', () =>
   assert.deepEqual(parsed.criteria, ['Criterion A', 'Criterion B']);
 });
 
-test('slugifyTitle and serializeBacklogTicket produce clean backlog files', () => {
+void test('slugifyTitle and serializeBacklogTicket produce clean backlog files', () => {
   assert.equal(slugifyTitle('  Fix Mute Shortcut! '), 'fix-mute-shortcut');
   assert.match(serializeBacklogTicket('Idea'), /# Backlog — Idea/);
   assert.match(serializeBacklogTicket('Idea'), /- \*\*Spec:\*\* none/);
@@ -50,7 +50,7 @@ test('slugifyTitle and serializeBacklogTicket produce clean backlog files', () =
   assert.equal(backlogParsed.epic, 'Backlog');
 });
 
-test('upsertTicketField inserts and updates metadata without clobbering body', () => {
+void test('upsertTicketField inserts and updates metadata without clobbering body', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-md-'));
   try {
     const file = join(tmp, 't.md');

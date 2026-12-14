@@ -13,7 +13,7 @@ import { createLogger } from '../src/logger.ts';
 import { startDashboardServer } from '../src/server.ts';
 import type { DashboardSnapshot, HandoffEvent, LogEntry } from '../src/types.ts';
 
-test('server reports an unavailable Antigravity backend cleanly when moving a ticket', async () => {
+void test('server reports an unavailable Antigravity backend cleanly when moving a ticket', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-offline-'));
   try {
     const repoDir = join(tmp, 'repo');
@@ -64,7 +64,7 @@ test('server reports an unavailable Antigravity backend cleanly when moving a ti
     rmSync(tmp, { recursive: true, force: true });
   }
 });
-test('server serves static UI, live logs, worktree protection, offline isolated spawn, handoff loop, and finalize', async () => {
+void test('server serves static UI, live logs, worktree protection, offline isolated spawn, handoff loop, and finalize', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-'));
   let mockRunState = 'RUN_STATE_RUNNING';
   let mockUpdateTime = '';

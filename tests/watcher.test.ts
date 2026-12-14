@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { waitForClaim } from '../src/watcher.ts';
 
-test('waitForClaim ignores pre-claimed items and wakes on new in-progress ticket', async () => {
+void test('waitForClaim ignores pre-claimed items and wakes on new in-progress ticket', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-wait-'));
   try {
     const root = join(tmp, 'docs', 'tickets');
@@ -37,7 +37,7 @@ test('waitForClaim ignores pre-claimed items and wakes on new in-progress ticket
   }
 });
 
-test('waitForClaim resolves null on timeout when nothing is claimed', async () => {
+void test('waitForClaim resolves null on timeout when nothing is claimed', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-wait-to-'));
   try {
     const root = join(tmp, 'docs', 'tickets');

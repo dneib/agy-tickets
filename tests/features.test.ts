@@ -16,7 +16,7 @@ import { ensureTicketWorktree, inspectTicketWorktree } from '../src/worktree.ts'
 
 const execFileAsync = promisify(execFile);
 
-test('scopesOverlap and updateTicketEditableFields handle paths, globs, and markdown', () => {
+void test('scopesOverlap and updateTicketEditableFields handle paths, globs, and markdown', () => {
   assert.equal(scopesOverlap(['src/app/board.ts'], ['./src/app/board.ts']), true);
   assert.equal(scopesOverlap(['src/app/*'], ['src/app/menu.ts']), true);
   assert.equal(scopesOverlap(['src/app'], ['src/app/sub/file.ts']), true);
@@ -61,7 +61,7 @@ test('scopesOverlap and updateTicketEditableFields handle paths, globs, and mark
   }
 });
 
-test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, metrics, MCP, and CLI', async () => {
+void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, metrics, MCP, and CLI', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-feat-'));
   let quotaFailuresLeft = 1;
   const spawnedModels: string[] = [];
@@ -71,7 +71,7 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
       if ((req.url ?? '').endsWith('/CreateConversation')) {
-        const model = String(body['model'] ?? '');
+        const model = typeof body['model'] === 'string' ? body['model'] : '';
         spawnedModels.push(model);
         if (quotaFailuresLeft > 0) {
           quotaFailuresLeft--;
@@ -258,15 +258,17 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         { jsonrpc: '2.0', id: 1, method: 'initialize' },
         { config, port: handle.port },
       );
+      assert.ok(mcpInit);
       assert.equal(
-        (mcpInit?.['result'] as { protocolVersion: string }).protocolVersion,
+        (mcpInit['result'] as { protocolVersion: string }).protocolVersion,
         '2024-11-05',
       );
       const mcpTools = await handleMcpRequest(
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { config, port: handle.port },
       );
-      assert.equal((mcpTools?.['result'] as { tools: unknown[] }).tools.length, 10);
+      assert.ok(mcpTools);
+      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 10);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',
@@ -276,7 +278,8 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         },
         { config, port: handle.port },
       );
-      assert.equal((mcpList?.['result'] as { isError?: boolean }).isError, undefined);
+      assert.ok(mcpList);
+      assert.equal((mcpList['result'] as { isError?: boolean }).isError, undefined);
 
       // Cleanup wave-T03-beta worktree before tmp removal
       await ensureTicketWorktree(config, 'wave-T03-beta');
@@ -291,7 +294,7 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         [join(repoCwd, 'src', 'cli.ts'), '--status'],
         { cwd: repoDir, encoding: 'utf8' },
       );
-      assert.match(autoStatusOut, new RegExp(`RUNNING url=http://127\.0\.0\.1:${handle.port}`));
+      assert.match(autoStatusOut, new RegExp(`RUNNING url=http://127\\.0\\.0\\.1:${handle.port}`));
 
       // MCP send_followup delivers a message to an active worker conversation
       const mcpFollowup = await handleMcpRequest(
@@ -306,7 +309,8 @@ test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallback, m
         },
         { config, port: handle.port },
       );
-      assert.equal((mcpFollowup?.['result'] as { isError?: boolean }).isError, undefined);
+      assert.ok(mcpFollowup);
+      assert.equal((mcpFollowup['result'] as { isError?: boolean }).isError, undefined);
     } finally {
       await handle.close();
     }
