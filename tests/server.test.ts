@@ -67,6 +67,7 @@ test('server reports an unavailable Antigravity backend cleanly when moving a ti
 test('server serves static UI, live logs, worktree protection, offline isolated spawn, handoff loop, and finalize', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-'));
   let mockRunState = 'RUN_STATE_RUNNING';
+  let mockUpdateTime = '';
   const agCalls: { path: string; body: Record<string, unknown> }[] = [];
   const mockAg = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -78,7 +79,14 @@ test('server serves static UI, live logs, worktree protection, offline isolated 
       if ((req.url ?? '').endsWith('/CreateConversation')) {
         res.end(JSON.stringify({ conversation: { id: 'conv-abc-999' } }));
       } else if ((req.url ?? '').endsWith('/GetConversation')) {
-        res.end(JSON.stringify({ state: { runState: mockRunState } }));
+        res.end(
+          JSON.stringify({
+            state: {
+              runState: mockRunState,
+              ...(mockUpdateTime ? { updateTime: mockUpdateTime } : {}),
+            },
+          }),
+        );
       } else {
         res.end(JSON.stringify({ id: 'conv-abc-999', annotations: { archived: true } }));
       }

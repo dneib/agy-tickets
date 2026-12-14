@@ -1,4 +1,4 @@
-import { cloneTemplate, esc } from '../../ui-helpers/ui-helpers.js';
+import { cloneTemplate } from '../../ui-helpers/ui-helpers.js';
 
 export function renderGraph({ workspaceEl, items, templates }) {
     if (!items.length) {

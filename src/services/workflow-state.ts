@@ -99,16 +99,8 @@ export class WorkflowStateService {
           this.context.inFlightSpawns.delete(id);
         }
       } else if (!this.context.getAutoSpawn()) {
-        this.context.emitHandoff({
-          ticketId: id,
-          branch: preTicket?.branch ?? '',
-          worktree: preTicket?.worktree ?? '',
-          conversationId: preTicket?.conversationId ?? '',
-          spawnerId: preTicket?.spawnerId ?? '',
-          commit: preTicket?.implementedIn ?? '',
+        this.context.emitTicketEvent(preTicket ?? { id }, 'claim', {
           summary: preTicket?.title ?? id,
-          reason: 'claim',
-          ts: new Date().toISOString(),
         });
       }
     }

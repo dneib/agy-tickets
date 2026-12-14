@@ -89,6 +89,8 @@ export async function startDashboardServer(options: {
     () => void workflow.broadcast(),
     {
       staleMinutes: config.staleMinutes,
+      isStaleAlerted: (ticketId) => workflow.isStaleAlerted(ticketId),
+      onClearStaleAlert: (ticketId) => workflow.clearStaleAlert(ticketId),
       onStaleAgent: (ticket, idleMinutes) => workflow.notifyStaleAgent(ticket, idleMinutes),
     },
   );
@@ -111,16 +113,12 @@ export async function startDashboardServer(options: {
         .catch((err) => {
           if (res.headersSent) return;
           if (err instanceof ServiceError) {
-            if (err.details) {
-              res
-                .writeHead(err.status, {
-                  'Content-Type': 'application/json; charset=utf-8',
-                  'Cache-Control': 'no-store',
-                })
-                .end(JSON.stringify({ error: err.message, ...err.details }));
-            } else {
-              res.writeHead(err.status).end(err.message);
-            }
+            res
+              .writeHead(err.status, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store',
+              })
+              .end(JSON.stringify({ error: err.message, ...(err.details ?? {}) }));
           } else {
             res.writeHead(500).end(err instanceof Error ? err.message : 'Internal server error');
           }

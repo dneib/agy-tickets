@@ -82,7 +82,8 @@ export class WorkflowService {
       },
       getDashboardUrl: () => this.dashboardUrl,
       currentAgConfig: () => this.currentAgConfig(),
-      emitHandoff: (event) => this.emitHandoff(event),
+      emitTicketEvent: (ticket, reason, overrides) =>
+        this.emitTicketEvent(ticket, reason, overrides),
       buildSnapshot: (enrich) => this.buildSnapshot(enrich),
       broadcast: () => this.broadcast(),
     };
@@ -102,7 +103,7 @@ export class WorkflowService {
     return resolveAntigravityConfig(
       this.antigravityOverride === null
         ? null
-        : { ...(this.antigravityOverride ?? {}), model: this.selectedModel },
+        : { ...this.antigravityOverride, model: this.selectedModel },
       this.selectedModel,
     );
   }
@@ -151,14 +152,30 @@ export class WorkflowService {
     return this.broadcastInFlight;
   }
 
-  private emitHandoff(evt: HandoffEvent): void {
-    this.logger.log(evt.reason === 'claim' ? 'ticket.claim' : 'agent.handoff', {
+  private emitTicketEvent(
+    ticket: Partial<TicketSummary> & { id: string },
+    reason: HandoffEvent['reason'],
+    overrides?: { commit?: string; summary?: string; ts?: string },
+  ): HandoffEvent {
+    const evt: HandoffEvent = {
+      ticketId: ticket.id,
+      branch: ticket.branch ?? '',
+      worktree: ticket.worktree ?? '',
+      conversationId: ticket.conversationId ?? '',
+      spawnerId: ticket.spawnerId ?? '',
+      commit: overrides?.commit ?? ticket.implementedIn ?? '',
+      summary: overrides?.summary ?? ticket.title ?? ticket.id,
+      reason,
+      ts: overrides?.ts ?? new Date().toISOString(),
+    };
+    this.logger.log(reason === 'claim' ? 'ticket.claim' : 'agent.handoff', {
       ticket: evt.ticketId,
       reason: evt.reason,
       commit: evt.commit || undefined,
       branch: evt.branch || undefined,
     });
     this.handoffBus.emit(evt);
+    return evt;
   }
 
   handleFsChange(evt: { status: TicketStatus; filename: string | null }): void {
@@ -190,17 +207,7 @@ export class WorkflowService {
           });
         }
       } else {
-        this.emitHandoff({
-          ticketId: ticket.id,
-          branch: ticket.branch,
-          worktree: ticket.worktree,
-          conversationId: ticket.conversationId,
-          spawnerId: ticket.spawnerId,
-          commit: ticket.implementedIn,
-          summary: ticket.title,
-          reason: 'claim',
-          ts: new Date().toISOString(),
-        });
+        this.emitTicketEvent(ticket, 'claim');
       }
     }
     void this.broadcast();
@@ -324,20 +331,21 @@ export class WorkflowService {
     return { ok: true, conversationId: ticket.conversationId };
   }
 
+  isStaleAlerted(ticketId: string): boolean {
+    return Boolean(this.store.readRuntimeState().tickets[ticketId]?.staleAlertedAt);
+  }
+
+  clearStaleAlert(ticketId: string): void {
+    if (!this.isStaleAlerted(ticketId)) return;
+    this.store.updateTicketRuntime(ticketId, { staleAlertedAt: '' });
+  }
+
   notifyStaleAgent(ticket: TicketSummary, idleMinutes: number): void {
-    const existing = this.store.readRuntimeState().tickets[ticket.id];
-    if (existing?.staleAlertedAt) return;
+    if (this.isStaleAlerted(ticket.id)) return;
     const now = new Date().toISOString();
     this.store.updateTicketRuntime(ticket.id, { staleAlertedAt: now });
-    this.emitHandoff({
-      ticketId: ticket.id,
-      branch: ticket.branch,
-      worktree: ticket.worktree,
-      conversationId: ticket.conversationId,
-      spawnerId: ticket.spawnerId,
-      commit: ticket.implementedIn,
+    this.emitTicketEvent(ticket, 'stale', {
       summary: `Agent has been idle for ${idleMinutes}m without calling /api/handoff`,
-      reason: 'stale',
       ts: now,
     });
   }

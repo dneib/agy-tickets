@@ -91,22 +91,18 @@ export class WorkflowLifecycleService {
       commit: input.commit || ticket.implementedIn || undefined,
       ...(durationMs !== undefined ? { durationMs } : {}),
     });
-    const handoff: HandoffEvent = {
-      ticketId: ticket.id,
-      branch: ticket.branch,
-      worktree: ticket.worktree,
-      conversationId: ticket.conversationId,
-      spawnerId: ticket.spawnerId,
-      commit: input.commit || ticket.implementedIn,
-      summary:
-        input.summary ||
-        (input.status === 'blocked'
-          ? 'Agent reported a blocker'
-          : 'Ready for spawner review and merge'),
-      reason: input.status === 'blocked' ? 'blocked' : 'handoff',
-      ts: new Date().toISOString(),
-    };
-    this.context.emitHandoff(handoff);
+    const handoff = this.context.emitTicketEvent(
+      ticket,
+      input.status === 'blocked' ? 'blocked' : 'handoff',
+      {
+        commit: input.commit || ticket.implementedIn,
+        summary:
+          input.summary ||
+          (input.status === 'blocked'
+            ? 'Agent reported a blocker'
+            : 'Ready for spawner review and merge'),
+      },
+    );
     const snapshot = await this.context.buildSnapshot(false);
     void this.context.broadcast();
     return { ...snapshot, handoff };

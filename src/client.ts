@@ -14,6 +14,7 @@ import type {
   HandoffEvent,
   ProjectConfig,
   ServerDiscoveryInfo,
+  SpawnResult,
   TicketStatus,
   TicketSummary,
   WorktreeReview,
@@ -21,6 +22,17 @@ import type {
 import { inspectTicketWorktree } from './worktree.ts';
 
 const SERVER_FILE = '.agy-tickets-server.json';
+
+export type TicketMoveResult =
+  DashboardSnapshot | { movedFrom: TicketStatus; pruned: string[] } | null;
+export type TicketHandoffResponse = DashboardSnapshot & { handoff?: HandoffEvent };
+export type TicketFinalizeResponse = DashboardSnapshot & { pruned?: string[] };
+export type TicketMergeResponse = DashboardSnapshot & {
+  merged?: { commit: string; baseBranch: string };
+  pruned?: string[];
+};
+export type TicketSpawnResponse = DashboardSnapshot & { spawn?: SpawnResult };
+export type TicketWaveResponse = DashboardSnapshot & { spawned?: SpawnResult[] };
 
 function isProcessAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -67,7 +79,12 @@ export function writeServerDiscovery(ticketsRoot: string, info: ServerDiscoveryI
   mkdirSync(ticketsRoot, { recursive: true });
   const filePath = join(ticketsRoot, SERVER_FILE);
   const tmpPath = `${filePath}.${process.pid}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(info, null, 2)}\n`, 'utf8');
+  writeFileSync(
+    tmpPath,
+    `${JSON.stringify(info, null, 2)}
+`,
+    'utf8',
+  );
   renameSync(tmpPath, filePath);
 }
 
@@ -106,6 +123,14 @@ class HttpStatusError extends Error {
   }
 }
 
+async function getJson<T>(url: string, label: string, timeoutMs = 1500): Promise<T> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) {
+    throw new HttpStatusError(res.status, `${label} HTTP ${res.status}: ${await res.text()}`);
+  }
+  return (await res.json()) as T;
+}
+
 async function postJson<T>(url: string, body: unknown, label: string): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
@@ -129,10 +154,7 @@ export interface TicketClient {
   }>;
   list: () => Promise<DashboardSnapshot>;
   createBacklog: (title: string) => Promise<TicketSummary | null>;
-  move: (
-    id: string,
-    to: TicketStatus,
-  ) => Promise<DashboardSnapshot | { movedFrom: TicketStatus; pruned: string[] } | null>;
+  move: (id: string, to: TicketStatus) => Promise<TicketMoveResult>;
   review: (id: string) => Promise<WorktreeReview>;
   handoff: (input: {
     id: string;
@@ -140,34 +162,11 @@ export interface TicketClient {
     summary?: string;
     status?: 'ready' | 'blocked';
     force?: boolean;
-  }) => Promise<DashboardSnapshot & { handoff?: HandoffEvent }>;
-  finalize: (id: string, archive?: boolean) => Promise<DashboardSnapshot & { pruned?: string[] }>;
-  merge: (
-    id: string,
-    archive?: boolean,
-  ) => Promise<
-    DashboardSnapshot & {
-      merged?: { commit: string; baseBranch: string };
-      pruned?: string[];
-    }
-  >;
-  spawn: (
-    id: string,
-    model?: string,
-  ) => Promise<
-    DashboardSnapshot & {
-      spawn?: {
-        ok: boolean;
-        ticketId: string;
-        conversationId?: string;
-        branch?: string;
-        error?: string;
-      };
-    }
-  >;
-  spawnWave: (
-    maxConcurrency?: number,
-  ) => Promise<DashboardSnapshot & { spawned?: { ok: boolean; ticketId: string }[] }>;
+  }) => Promise<TicketHandoffResponse>;
+  finalize: (id: string, archive?: boolean) => Promise<TicketFinalizeResponse>;
+  merge: (id: string, archive?: boolean) => Promise<TicketMergeResponse>;
+  spawn: (id: string, model?: string) => Promise<TicketSpawnResponse>;
+  spawnWave: (maxConcurrency?: number) => Promise<TicketWaveResponse>;
   followup: (id: string, message: string) => Promise<{ ok: true; conversationId: string }>;
   prune: () => Promise<{ pruned: string[]; snapshot: DashboardSnapshot }>;
   waitHandoff: (timeoutSeconds?: number) => Promise<HandoffEvent | null>;
@@ -200,11 +199,11 @@ export function createTicketClient(options: {
     url: target.url,
     async status() {
       try {
-        const res = await fetch(`${target.url}/api/tickets`, {
-          signal: AbortSignal.timeout(2000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const snapshot = (await res.json()) as DashboardSnapshot;
+        const snapshot = await getJson<DashboardSnapshot>(
+          `${target.url}/api/tickets`,
+          'tickets',
+          2000,
+        );
         return { running: true, port: target.port, url: target.url, snapshot };
       } catch {
         return { running: false, port: target.port, url: target.url };
@@ -212,13 +211,7 @@ export function createTicketClient(options: {
     },
     list() {
       return withFallback(
-        async () => {
-          const res = await fetch(`${target.url}/api/tickets`, {
-            signal: AbortSignal.timeout(1500),
-          });
-          if (!res.ok) throw new HttpStatusError(res.status, `tickets HTTP ${res.status}`);
-          return (await res.json()) as DashboardSnapshot;
-        },
+        () => getJson<DashboardSnapshot>(`${target.url}/api/tickets`, 'tickets'),
         () => store.scan(),
       );
     },
@@ -236,25 +229,23 @@ export function createTicketClient(options: {
       );
     },
     move(id, to) {
-      return withFallback<DashboardSnapshot | { movedFrom: TicketStatus; pruned: string[] } | null>(
+      return withFallback<TicketMoveResult>(
         () => postJson<DashboardSnapshot>(`${target.url}/api/move`, { id, to }, 'move'),
         () => store.move(id, to),
       );
     },
     review(id) {
       return withFallback(
-        async () => {
-          const res = await fetch(`${target.url}/api/review?id=${encodeURIComponent(id)}`, {
-            signal: AbortSignal.timeout(1500),
-          });
-          if (!res.ok) throw new HttpStatusError(res.status, `review HTTP ${res.status}`);
-          return (await res.json()) as WorktreeReview;
-        },
+        () =>
+          getJson<WorktreeReview>(
+            `${target.url}/api/review?id=${encodeURIComponent(id)}`,
+            'review',
+          ),
         () => inspectTicketWorktree(config, id),
       );
     },
     handoff(input) {
-      return postJson<DashboardSnapshot & { handoff?: HandoffEvent }>(
+      return postJson<TicketHandoffResponse>(
         `${target.url}/api/handoff`,
         {
           id: input.id,
@@ -267,35 +258,24 @@ export function createTicketClient(options: {
       );
     },
     finalize(id, archive = true) {
-      return postJson<DashboardSnapshot & { pruned?: string[] }>(
+      return postJson<TicketFinalizeResponse>(
         `${target.url}/api/finalize`,
         { id, archive },
         'finalize',
       );
     },
     merge(id, archive = true) {
-      return postJson<
-        DashboardSnapshot & {
-          merged?: { commit: string; baseBranch: string };
-          pruned?: string[];
-        }
-      >(`${target.url}/api/merge`, { id, archive }, 'merge');
+      return postJson<TicketMergeResponse>(`${target.url}/api/merge`, { id, archive }, 'merge');
     },
     spawn(id, model) {
-      return postJson<
-        DashboardSnapshot & {
-          spawn?: {
-            ok: boolean;
-            ticketId: string;
-            conversationId?: string;
-            branch?: string;
-            error?: string;
-          };
-        }
-      >(`${target.url}/api/spawn`, model ? { id, model } : { id }, 'spawn');
+      return postJson<TicketSpawnResponse>(
+        `${target.url}/api/spawn`,
+        model ? { id, model } : { id },
+        'spawn',
+      );
     },
     spawnWave(maxConcurrency) {
-      return postJson<DashboardSnapshot & { spawned?: { ok: boolean; ticketId: string }[] }>(
+      return postJson<TicketWaveResponse>(
         `${target.url}/api/spawn-wave`,
         maxConcurrency ? { maxConcurrency } : {},
         'spawn-wave',
@@ -311,7 +291,7 @@ export function createTicketClient(options: {
     prune() {
       return withFallback(
         async () => {
-          const data = await postJson<DashboardSnapshot & { pruned?: string[] }>(
+          const data = await postJson<TicketFinalizeResponse>(
             `${target.url}/api/prune`,
             {},
             'prune',

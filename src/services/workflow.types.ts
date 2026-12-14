@@ -23,7 +23,11 @@ export interface WorkflowContext {
   setSelectedModel: (value: string) => void;
   getDashboardUrl: () => string;
   currentAgConfig: () => AntigravityConfig | null;
-  emitHandoff: (event: HandoffEvent) => void;
+  emitTicketEvent: (
+    ticket: Partial<import('../types.ts').TicketSummary> & { id: string },
+    reason: HandoffEvent['reason'],
+    overrides?: { commit?: string; summary?: string; ts?: string },
+  ) => HandoffEvent;
   buildSnapshot: (enrichAgentState?: boolean) => Promise<DashboardSnapshot>;
   broadcast: () => Promise<void>;
 }
