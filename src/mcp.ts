@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { createTicketClient } from './client.ts';
+import { createTicketClient, type TicketClient } from './client.ts';
 import type { ProjectConfig, TicketStatus } from './types.ts';
 
 interface JsonRpcRequest {
@@ -117,6 +117,66 @@ function textResult(data: unknown, isError = false): Record<string, unknown> {
   };
 }
 
+function readString(args: Record<string, unknown>, key: string): string {
+  return typeof args[key] === 'string' ? args[key] : '';
+}
+
+function readOptionalString(args: Record<string, unknown>, key: string): string | undefined {
+  return typeof args[key] === 'string' ? args[key] : undefined;
+}
+
+function readBoolean(args: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  return typeof args[key] === 'boolean' ? args[key] : fallback;
+}
+
+function readOptionalNumber(args: Record<string, unknown>, key: string): number | undefined {
+  return typeof args[key] === 'number' ? args[key] : undefined;
+}
+
+type ToolHandler = (
+  client: TicketClient,
+  args: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
+
+const TOOL_HANDLERS: Record<string, ToolHandler> = {
+  list_tickets: async (client) => textResult(await client.list()),
+  create_backlog: async (client, args) => {
+    const created = await client.createBacklog(readString(args, 'title'));
+    return created ? textResult(created) : textResult('Title required', true);
+  },
+  move_ticket: async (client, args) => {
+    const moved = await client.move(readString(args, 'id'), readString(args, 'to') as TicketStatus);
+    return moved ? textResult(moved) : textResult('Ticket or status invalid', true);
+  },
+  review_ticket: async (client, args) => textResult(await client.review(readString(args, 'id'))),
+  handoff_ticket: async (client, args) => {
+    const commit = readOptionalString(args, 'commit');
+    const summary = readOptionalString(args, 'summary');
+    const status =
+      args['status'] === 'blocked' || args['status'] === 'ready' ? args['status'] : undefined;
+    const force = typeof args['force'] === 'boolean' ? args['force'] : undefined;
+    return textResult(
+      await client.handoff({
+        id: readString(args, 'id'),
+        ...(commit !== undefined ? { commit } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(force !== undefined ? { force } : {}),
+      }),
+    );
+  },
+  finalize_ticket: async (client, args) =>
+    textResult(await client.finalize(readString(args, 'id'), readBoolean(args, 'archive', true))),
+  spawn_ticket: async (client, args) =>
+    textResult(await client.spawn(readString(args, 'id'), readOptionalString(args, 'model'))),
+  spawn_wave: async (client, args) =>
+    textResult(await client.spawnWave(readOptionalNumber(args, 'maxConcurrency'))),
+  merge_ticket: async (client, args) =>
+    textResult(await client.merge(readString(args, 'id'), readBoolean(args, 'archive', true))),
+  send_followup: async (client, args) =>
+    textResult(await client.followup(readString(args, 'id'), readString(args, 'message'))),
+};
+
 /** Handles one JSON-RPC 2.0 MCP request against local store + optional dashboard HTTP API. */
 export async function handleMcpRequest(
   req: JsonRpcRequest,
@@ -153,7 +213,12 @@ export async function handleMcpRequest(
     };
   }
 
-  const toolName = typeof params['name'] === 'string' ? params['name'] : '';
+  const toolName = readString(params, 'name');
+  const handler = TOOL_HANDLERS[toolName];
+  if (!handler) {
+    return { jsonrpc: '2.0', id, result: textResult(`Unknown tool: ${toolName}`, true) };
+  }
+
   const args = (params['arguments'] as Record<string, unknown> | undefined) ?? {};
   const client = createTicketClient({
     config: ctx.config,
@@ -161,67 +226,7 @@ export async function handleMcpRequest(
   });
 
   try {
-    if (toolName === 'list_tickets') {
-      return { jsonrpc: '2.0', id, result: textResult(await client.list()) };
-    }
-    if (toolName === 'create_backlog') {
-      const title = typeof args['title'] === 'string' ? args['title'] : '';
-      const created = await client.createBacklog(title);
-      if (!created) return { jsonrpc: '2.0', id, result: textResult('Title required', true) };
-      return { jsonrpc: '2.0', id, result: textResult(created) };
-    }
-    if (toolName === 'move_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const to = typeof args['to'] === 'string' ? args['to'] : '';
-      const moved = await client.move(ticketId, to as TicketStatus);
-      if (!moved) {
-        return { jsonrpc: '2.0', id, result: textResult('Ticket or status invalid', true) };
-      }
-      return { jsonrpc: '2.0', id, result: textResult(moved) };
-    }
-    if (toolName === 'review_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      return { jsonrpc: '2.0', id, result: textResult(await client.review(ticketId)) };
-    }
-    if (toolName === 'handoff_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const result = await client.handoff({
-        id: ticketId,
-        ...(typeof args['commit'] === 'string' ? { commit: args['commit'] } : {}),
-        ...(typeof args['summary'] === 'string' ? { summary: args['summary'] } : {}),
-        ...(args['status'] === 'blocked' || args['status'] === 'ready'
-          ? { status: args['status'] }
-          : {}),
-        ...(typeof args['force'] === 'boolean' ? { force: args['force'] } : {}),
-      });
-      return { jsonrpc: '2.0', id, result: textResult(result) };
-    }
-    if (toolName === 'finalize_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const archive = typeof args['archive'] === 'boolean' ? args['archive'] : true;
-      return { jsonrpc: '2.0', id, result: textResult(await client.finalize(ticketId, archive)) };
-    }
-    if (toolName === 'spawn_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const model = typeof args['model'] === 'string' ? args['model'] : undefined;
-      return { jsonrpc: '2.0', id, result: textResult(await client.spawn(ticketId, model)) };
-    }
-    if (toolName === 'spawn_wave') {
-      const maxConcurrency =
-        typeof args['maxConcurrency'] === 'number' ? args['maxConcurrency'] : undefined;
-      return { jsonrpc: '2.0', id, result: textResult(await client.spawnWave(maxConcurrency)) };
-    }
-    if (toolName === 'merge_ticket') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const archive = typeof args['archive'] === 'boolean' ? args['archive'] : true;
-      return { jsonrpc: '2.0', id, result: textResult(await client.merge(ticketId, archive)) };
-    }
-    if (toolName === 'send_followup') {
-      const ticketId = typeof args['id'] === 'string' ? args['id'] : '';
-      const message = typeof args['message'] === 'string' ? args['message'] : '';
-      return { jsonrpc: '2.0', id, result: textResult(await client.followup(ticketId, message)) };
-    }
-    return { jsonrpc: '2.0', id, result: textResult(`Unknown tool: ${toolName}`, true) };
+    return { jsonrpc: '2.0', id, result: await handler(client, args) };
   } catch (err) {
     return {
       jsonrpc: '2.0',

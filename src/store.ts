@@ -89,7 +89,7 @@ export class TicketStore {
 
   updateTicketRuntime(ticketId: string, patch: Partial<TicketRuntimeState>): void {
     const state = this.readRuntimeState();
-    const current: TicketRuntimeState = { ...(state.tickets[ticketId] ?? {}) };
+    const current: TicketRuntimeState = { ...state.tickets[ticketId] };
     for (const [key, val] of Object.entries(patch) as [
       keyof TicketRuntimeState,
       string | undefined,
@@ -119,7 +119,7 @@ export class TicketStore {
 
   updateAutomationState(patch: { autoSpawn?: boolean; model?: string }): void {
     const state = this.readRuntimeState();
-    state.automation = { ...(state.automation ?? {}), ...patch };
+    state.automation = { ...state.automation, ...patch };
     this.writeRuntimeState(state);
   }
 

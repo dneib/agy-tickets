@@ -380,12 +380,7 @@ function render(snapshot) {
         ),
     );
     specPillsEl.innerHTML = specButtons.join('');
-    for (const btn of specPillsEl.querySelectorAll('[data-spec]')) {
-        btn.addEventListener('click', () => {
-            selectedSpec = btn.getAttribute('data-spec') || 'all';
-            if (latest) render(latest);
-        });
-    }
+
     const items = filteredTickets(snapshot);
     const viewRenderer = VIEWS[viewMode] ?? VIEWS.board;
     viewRenderer({
@@ -399,16 +394,7 @@ function render(snapshot) {
         },
         onMoveTicket: moveTicket,
     });
-    for (const elNode of workspaceEl.querySelectorAll('[data-ticket-id]')) {
-        const id = elNode.getAttribute('data-ticket-id');
-        elNode.addEventListener('click', () => {
-            selectedTicketId = id;
-            if (latest) render(latest);
-        });
-        elNode.addEventListener('dragstart', () => {
-            draggedTicketId = id;
-        });
-    }
+
     drawDrawer();
 }
 const palette = createCommandPalette({
@@ -522,6 +508,23 @@ pruneDoneBtn.addEventListener('click', () => {
 });
 filterEl.addEventListener('input', () => {
     if (latest) render(latest);
+});
+specPillsEl.addEventListener('click', (e) => {
+    const target = e.target instanceof Element ? e.target.closest('[data-spec]') : null;
+    if (!target) return;
+    selectedSpec = target.getAttribute('data-spec') || 'all';
+    if (latest) render(latest);
+});
+workspaceEl.addEventListener('click', (e) => {
+    const target = e.target instanceof Element ? e.target.closest('[data-ticket-id]') : null;
+    if (!target) return;
+    selectedTicketId = target.getAttribute('data-ticket-id');
+    if (latest) render(latest);
+});
+workspaceEl.addEventListener('dragstart', (e) => {
+    const target = e.target instanceof Element ? e.target.closest('[data-ticket-id]') : null;
+    if (!target) return;
+    draggedTicketId = target.getAttribute('data-ticket-id');
 });
 drawerCloseEl.addEventListener('click', () => {
     selectedTicketId = null;

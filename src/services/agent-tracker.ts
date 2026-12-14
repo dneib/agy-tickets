@@ -10,11 +10,17 @@ interface CachedAgentState {
   checkedAt: number;
 }
 
+export interface AgentPollOptions {
+  staleMinutes?: number;
+  isStaleAlerted?: (ticketId: string) => boolean;
+  onClearStaleAlert?: (ticketId: string) => void;
+  onStaleAgent?: (ticket: TicketSummary, idleMinutes: number) => void;
+}
+
 /** Caches and polls Antigravity conversation run states for active tickets. */
 export class AgentTracker {
   private readonly cache = new Map<string, CachedAgentState>();
   private readonly lastRunStates = new Map<string, AgentRunState>();
-  private readonly staleAlertedConversations = new Set<string>();
 
   shouldTrack(t: { conversationId: string; handoff: string; status: TicketStatus }): boolean {
     return Boolean(
@@ -61,10 +67,7 @@ export class AgentTracker {
     getTickets: () => TicketSummary[],
     logger: Logger,
     onStateChange: () => void,
-    options?: {
-      staleMinutes?: number;
-      onStaleAgent?: (ticket: TicketSummary, idleMinutes: number) => void;
-    },
+    options?: AgentPollOptions,
   ): () => void {
     if (intervalMs <= 0) return () => {};
     const timer = setInterval(() => {
@@ -85,7 +88,7 @@ export class AgentTracker {
             onStateChange();
           }
           if (info.state === 'running') {
-            this.staleAlertedConversations.delete(ticket.conversationId);
+            options?.onClearStaleAlert?.(ticket.id);
           } else if (
             info.state === 'idle' &&
             ticket.status === 'in-progress' &&
@@ -93,14 +96,13 @@ export class AgentTracker {
             options?.staleMinutes &&
             options.staleMinutes > 0 &&
             options.onStaleAgent &&
-            !this.staleAlertedConversations.has(ticket.conversationId)
+            !options.isStaleAlerted?.(ticket.id)
           ) {
             const refIso = info.updateTime || ticket.spawnedAt;
             const refMs = refIso ? Date.parse(refIso) : Number.NaN;
             if (!Number.isNaN(refMs)) {
               const idleMinutes = Math.floor((Date.now() - refMs) / 60_000);
               if (idleMinutes >= options.staleMinutes) {
-                this.staleAlertedConversations.add(ticket.conversationId);
                 options.onStaleAgent(ticket, idleMinutes);
               }
             }
