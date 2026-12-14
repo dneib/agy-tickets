@@ -78,15 +78,21 @@ export function renderDrawer({
         '<button type="button" id="drawer-edit-btn" class="promote-btn">' +
         (editingTicketId === ticket.id ? 'Cancel Edit' : 'Edit') +
         '</button>';
+    const followupForm =
+        ticket.conversationId && ticket.status !== "done"
+            ? '<form id="drawer-followup-form" class="edit-form" style="margin-top:8px"><div class="tag-row"><input id="followup-input" class="edit-input" placeholder="Send follow-up instruction to agent..." style="flex:1 1 auto" /><button type="submit" class="promote-btn">Send</button></div></form>'
+            : "";
     const agentSection =
         agentTags.length || spawnBtn || handoffBtn || mergeBtn
-            ? '<div><div class="drawer-section-label">Antigravity Worktree Agent</div><div class="tag-row">' +
+            ? "<div><div class="drawer-section-label">Antigravity Worktree Agent</div><div class="tag-row">" +
               spawnBtn +
               handoffBtn +
               mergeBtn +
-              agentTags.join('') +
-              '</div></div>'
-            : '';
+              agentTags.join("") +
+              "</div>" +
+              followupForm +
+              "</div>"
+            : "";
     const cachedReview = reviewCache.get(ticket.id);
     const reviewSection =
         ticket.worktree && ticket.handoff !== 'merged'
@@ -212,8 +218,17 @@ export function renderDrawer({
     document.getElementById('drawer-handoff-btn')?.addEventListener('click', () => {
         void actions.triggerManualHandoff(ticket.id);
     });
-    document.getElementById('drawer-merge-btn')?.addEventListener('click', () => {
+    document.getElementById("drawer-merge-btn")?.addEventListener("click", () => {
         void actions.mergeTicketWorktree(ticket.id);
+    });
+    document.getElementById("drawer-followup-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = document.getElementById("followup-input");
+        const msg = input && typeof input.value === "string" ? input.value.trim() : "";
+        if (msg && actions.sendFollowup) {
+            void actions.sendFollowup(ticket.id, msg);
+            input.value = "";
+        }
     });
     document.getElementById('drawer-edit-btn')?.addEventListener('click', () => {
         actions.toggleEdit(ticket.id);

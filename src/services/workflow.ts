@@ -45,6 +45,8 @@ export class WorkflowService {
   private autoSpawn: boolean;
   private selectedModel: string;
   private dashboardUrl = '';
+  private broadcastInFlight: Promise<void> | null = null;
+  private broadcastQueued = false;
 
   constructor(options: WorkflowOptions) {
     this.config = options.config;
@@ -131,7 +133,22 @@ export class WorkflowService {
 
   async broadcast(): Promise<void> {
     if (!this.sse.hasClients()) return;
-    this.sse.broadcastSnapshot(await this.buildSnapshot(true));
+    if (this.broadcastInFlight) {
+      this.broadcastQueued = true;
+      return this.broadcastInFlight;
+    }
+    this.broadcastInFlight = (async () => {
+      try {
+        do {
+          this.broadcastQueued = false;
+          if (!this.sse.hasClients()) break;
+          this.sse.broadcastSnapshot(await this.buildSnapshot(true));
+        } while (this.broadcastQueued);
+      } finally {
+        this.broadcastInFlight = null;
+      }
+    })();
+    return this.broadcastInFlight;
   }
 
   private emitHandoff(evt: HandoffEvent): void {
@@ -149,7 +166,10 @@ export class WorkflowService {
     const currentInProgress = this.store.scan().tickets.filter((t) => t.status === 'in-progress');
     const currentIds = new Set(currentInProgress.map((t) => t.id));
     for (const id of this.knownInProgress) {
-      if (!currentIds.has(id)) this.knownInProgress.delete(id);
+      if (!currentIds.has(id)) {
+        this.knownInProgress.delete(id);
+        this.store.updateTicketRuntime(id, { staleAlertedAt: '' });
+      }
     }
     for (const ticket of currentInProgress) {
       if (this.knownInProgress.has(ticket.id)) continue;
