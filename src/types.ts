@@ -155,6 +155,7 @@ export interface TicketRuntimeState {
   handoff?: string;
   implementedIn?: string;
   model?: string;
+  staleAlertedAt?: string;
 }
 
 export interface PersistedRuntimeState {
