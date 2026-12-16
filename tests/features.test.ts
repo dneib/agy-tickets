@@ -268,7 +268,7 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
         { config, port: handle.port },
       );
       assert.ok(mcpTools);
-      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 10);
+      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 11);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',

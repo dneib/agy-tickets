@@ -56,6 +56,7 @@ export async function getBaseBranch(repoRoot: string): Promise<string> {
 export function ensureTicketWorktree(
   config: ProjectConfig,
   ticketId: string,
+  options: { baseRef?: string } = {},
 ): Promise<WorktreeInfo> {
   if (!SAFE_ID_RE.test(ticketId)) {
     return Promise.reject(new Error(`Invalid ticket id: ${ticketId}`));
@@ -74,9 +75,10 @@ export function ensureTicketWorktree(
     } catch {
       branchExists = false;
     }
+    const startPoint = options.baseRef || 'HEAD';
     const args = branchExists
       ? ['worktree', 'add', worktreePath, branch]
-      : ['worktree', 'add', '-b', branch, worktreePath, 'HEAD'];
+      : ['worktree', 'add', '-b', branch, worktreePath, startPoint];
     await runGit(config.repoRoot, args);
     if (config.worktreeSetupCommand.trim()) {
       await runShellCommand(worktreePath, config.worktreeSetupCommand);

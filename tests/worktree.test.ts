@@ -35,6 +35,18 @@ void test('ensureTicketWorktree creates and idempotently reuses isolated ticket 
     }).trim();
     assert.equal(branch, 'ticket/feat-T01-demo');
 
+    writeFileSync(join(first.path, 'base.txt'), 'stack base\n');
+    execFileSync('git', ['add', 'base.txt'], { cwd: first.path, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: stack base'], { cwd: first.path, stdio: 'ignore' });
+    const stacked = await ensureTicketWorktree(config, 'feat-T02-stacked', {
+      baseRef: first.branch,
+    });
+    assert.doesNotThrow(() =>
+      execFileSync('git', ['merge-base', '--is-ancestor', first.branch, stacked.branch], {
+        cwd: repoDir,
+        stdio: 'ignore',
+      }),
+    );
     const second = await ensureTicketWorktree(config, 'feat-T01-demo');
     assert.equal(second.created, false);
     assert.equal(second.path, first.path);
