@@ -186,6 +186,7 @@ export class WorkflowService {
       if (!currentIds.has(id)) {
         this.knownInProgress.delete(id);
         this.store.updateTicketRuntime(id, { staleAlertedAt: '' });
+        this.tracker.clearTicketState(id);
       }
     }
     for (const ticket of currentInProgress) {

@@ -61,9 +61,9 @@ export async function getConversationInfo(
       },
     );
     if (!res.ok) return { state: 'unknown', updateTime: '' };
-    const data = (await res.json()) as { state?: { runState?: string; updateTime?: string } };
-    const rawState = data.state?.runState;
-    const updateTime = data.state?.updateTime ?? '';
+    const data = (await res.json()) as { state?: { runState?: unknown; updateTime?: unknown } };
+    const rawState = typeof data.state?.runState === 'string' ? data.state.runState : '';
+    const updateTime = typeof data.state?.updateTime === 'string' ? data.state.updateTime : '';
     let state: AgentRunState = 'unknown';
     if (rawState === 'RUN_STATE_RUNNING') state = 'running';
     else if (rawState === 'RUN_STATE_IDLE') state = 'idle';

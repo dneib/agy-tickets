@@ -61,6 +61,11 @@ export class AgentTracker {
     return (await getConversationInfo(ag, conversationId)).state;
   }
 
+  clearTicketState(ticketId: string, conversationId?: string): void {
+    this.lastRunStates.delete(ticketId);
+    if (conversationId) this.cache.delete(conversationId);
+  }
+
   startPolling(
     intervalMs: number,
     getAg: () => AntigravityConfig | null,
