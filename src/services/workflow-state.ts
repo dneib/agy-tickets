@@ -43,6 +43,8 @@ export class WorkflowStateService {
     }
     if (moved.movedFrom === 'in-progress' && targetStatus !== 'in-progress') {
       this.context.store.updateTicketRuntime(id, { staleAlertedAt: '' });
+      this.context.tracker.clearTicketState(id, preTicket?.conversationId);
+      this.context.tracker.clearTicketState(id, preTicket?.conversationId);
     }
 
     this.context.logger.log('ticket.move', {

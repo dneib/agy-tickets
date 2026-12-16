@@ -119,6 +119,12 @@ export class WorkflowLifecycleService {
       await archiveConversation(ag, ticket.conversationId);
     }
     this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged', staleAlertedAt: '' });
+    this.context.knownInProgress.delete(ticket.id);
+    this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.knownInProgress.delete(ticket.id);
+    this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.knownInProgress.delete(ticket.id);
+    this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
