@@ -84,7 +84,24 @@ const MCP_TOOLS = [
     description: 'Spawn a wave of unblocked, non-conflicting todo tickets up to maxConcurrency.',
     inputSchema: {
       type: 'object',
-      properties: { maxConcurrency: { type: 'number' } },
+      properties: {
+        maxConcurrency: { type: 'number' },
+        ids: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
+  {
+    name: 'spawn_stacked',
+    description:
+      'Spawn todo tickets sequentially in order with each branch based on its predecessor.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' } },
+        maxConcurrency: { type: 'number' },
+        category: { type: 'string' },
+        id: { type: 'string' },
+      },
     },
   },
   {
@@ -119,6 +136,15 @@ function textResult(data: unknown, isError = false): Record<string, unknown> {
 
 function readString(args: Record<string, unknown>, key: string): string {
   return typeof args[key] === 'string' ? args[key] : '';
+}
+
+function readOptionalStringArray(args: Record<string, unknown>, key: string): string[] | undefined {
+  const v = args[key];
+  if (!Array.isArray(v)) return undefined;
+  const items = v
+    .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+    .map((x) => x.trim());
+  return items.length > 0 ? items : undefined;
 }
 
 function readOptionalString(args: Record<string, unknown>, key: string): string | undefined {
@@ -170,7 +196,21 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   spawn_ticket: async (client, args) =>
     textResult(await client.spawn(readString(args, 'id'), readOptionalString(args, 'model'))),
   spawn_wave: async (client, args) =>
-    textResult(await client.spawnWave(readOptionalNumber(args, 'maxConcurrency'))),
+    textResult(
+      await client.spawnWave(
+        readOptionalNumber(args, 'maxConcurrency'),
+        readOptionalStringArray(args, 'ids'),
+      ),
+    ),
+  spawn_stacked: async (client, args) =>
+    textResult(
+      await client.spawnStacked({
+        ids: readOptionalStringArray(args, 'ids'),
+        maxConcurrency: readOptionalNumber(args, 'maxConcurrency'),
+        category: readOptionalString(args, 'category'),
+        ticketId: readOptionalString(args, 'id'),
+      }),
+    ),
   merge_ticket: async (client, args) =>
     textResult(await client.merge(readString(args, 'id'), readBoolean(args, 'archive', true))),
   send_followup: async (client, args) =>

@@ -18,7 +18,7 @@ import {
   type WorktreeReview,
 } from '../types.ts';
 import type { AgentTracker } from './agent-tracker.ts';
-import { spawnReadyWave, spawnTicketAgent } from './spawner.ts';
+import { spawnReadyWave, spawnStackedTickets, spawnTicketAgent } from './spawner.ts';
 import { WorkflowLifecycleService } from './workflow-lifecycle.ts';
 import { WorkflowStateService } from './workflow-state.ts';
 import type {
@@ -249,17 +249,49 @@ export class WorkflowService {
   }
 
   async spawnWave(
-    maxConcurrency?: number,
+    options?: number | { maxConcurrency?: number; ids?: string[] },
   ): Promise<DashboardSnapshot & { spawned: SpawnResult[] }> {
+    const requestedMax = typeof options === 'number' ? options : options?.maxConcurrency;
+    const ids = typeof options === 'object' ? options?.ids : undefined;
     const limit =
-      typeof maxConcurrency === 'number' && maxConcurrency > 0
-        ? maxConcurrency
+      typeof requestedMax === 'number' && requestedMax > 0
+        ? requestedMax
         : this.config.maxConcurrency;
     const spawned = await spawnReadyWave({
       config: this.config,
       store: this.store,
       inFlightSpawns: this.inFlightSpawns,
       maxConcurrency: limit,
+      ids,
+      dashboardUrl: this.dashboardUrl,
+      antigravity: this.currentAgConfig(),
+      logger: this.logger,
+    });
+    const snapshot = await this.buildSnapshot(true);
+    void this.broadcast();
+    return { ...snapshot, spawned };
+  }
+
+  async spawnStacked(
+    options: {
+      maxConcurrency?: number;
+      ids?: string[];
+      category?: string;
+      ticketId?: string;
+    } = {},
+  ): Promise<DashboardSnapshot & { spawned: SpawnResult[] }> {
+    const limit =
+      typeof options.maxConcurrency === 'number' && options.maxConcurrency > 0
+        ? options.maxConcurrency
+        : this.config.maxConcurrency;
+    const spawned = await spawnStackedTickets({
+      config: this.config,
+      store: this.store,
+      inFlightSpawns: this.inFlightSpawns,
+      maxConcurrency: limit,
+      ids: options.ids,
+      category: options.category,
+      ticketId: options.ticketId,
       dashboardUrl: this.dashboardUrl,
       antigravity: this.currentAgConfig(),
       logger: this.logger,

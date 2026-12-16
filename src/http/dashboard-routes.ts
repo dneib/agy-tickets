@@ -43,7 +43,29 @@ export function createDashboardRoutes({
         const body = await readJsonBody(req);
         const maxConcurrency =
           typeof body['maxConcurrency'] === 'number' ? body['maxConcurrency'] : undefined;
-        sendJson(res, 200, await workflow.spawnWave(maxConcurrency));
+        const ids = Array.isArray(body['ids'])
+          ? body['ids'].filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+          : undefined;
+        sendJson(res, 200, await workflow.spawnWave({ maxConcurrency, ids }));
+      },
+    ],
+    [
+      'POST /api/spawn-stacked',
+      async (req, res) => {
+        const body = await readJsonBody(req);
+        sendJson(
+          res,
+          200,
+          await workflow.spawnStacked({
+            maxConcurrency:
+              typeof body['maxConcurrency'] === 'number' ? body['maxConcurrency'] : undefined,
+            ids: Array.isArray(body['ids'])
+              ? body['ids'].filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+              : undefined,
+            category: typeof body['category'] === 'string' ? body['category'] : undefined,
+            ticketId: typeof body['id'] === 'string' ? body['id'] : undefined,
+          }),
+        );
       },
     ],
     [

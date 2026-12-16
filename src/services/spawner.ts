@@ -5,9 +5,20 @@ import { scopesOverlap } from '../markdown.ts';
 import { appendMetric } from '../metrics.ts';
 import { buildTicketPrompt } from '../prompt.ts';
 import type { TicketStore } from '../store.ts';
-import type { AntigravityConfig, ProjectConfig, SpawnResult } from '../types.ts';
+import type { AntigravityConfig, ProjectConfig, SpawnResult, TicketSummary } from '../types.ts';
 import { ensureTicketWorktree } from '../worktree.ts';
 
+function selectOrderedTickets(tickets: readonly TicketSummary[], ids: readonly string[]): TicketSummary[] {
+  const ordered: TicketSummary[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const needle = raw.trim();
+    if (!needle) continue;
+    const match = tickets.find((t) => t.id === needle) ?? tickets.find((t) => t.key.toLowerCase() === needle.toLowerCase());
+    if (match && !seen.has(match.id)) { seen.add(match.id); ordered.push(match); }
+  }
+  return ordered;
+}
 /** Spawns an Antigravity worker agent in an isolated worktree with quota fallback retries. */
 export async function spawnTicketAgent(options: {
   config: ProjectConfig;
@@ -16,9 +27,16 @@ export async function spawnTicketAgent(options: {
   dashboardUrl?: string;
   antigravity?: AntigravityConfig | null;
   modelOverride?: string;
+  baseRef?: string;
+  stackedOn?: string;
+  category?: string;
   logger?: Logger;
 }): Promise<SpawnResult> {
   const { config, store, ticketId, dashboardUrl, modelOverride, logger } = options;
+  const resultMetadata = {
+    ...(options.stackedOn ? { stackedOn: options.stackedOn } : {}),
+    ...(options.category ? { category: options.category } : {}),
+  };
   const ticket = store.scan().tickets.find((item) => item.id === ticketId);
   if (!ticket) {
     return { ok: false, ticketId, error: 'Ticket not found' };
@@ -32,7 +50,7 @@ export async function spawnTicketAgent(options: {
       conversationId: ticket.conversationId,
       model: ticket.model || undefined,
       reused: true,
-    };
+      ...resultMetadata,    };
   }
   const agConfig =
     options.antigravity === undefined
@@ -49,7 +67,7 @@ export async function spawnTicketAgent(options: {
   if (ticket.status !== 'in-progress') {
     store.move(ticket.id, 'in-progress', false);
   }
-  const wt = await ensureTicketWorktree(config, ticket.id);
+  const wt = await ensureTicketWorktree(config, ticket.id, { baseRef: options.baseRef });
   logger?.log('worktree.ready', {
     ticket: ticket.id,
     branch: wt.branch,
@@ -95,7 +113,7 @@ export async function spawnTicketAgent(options: {
       model: usedModel,
       ...(fallbackSuggested ? { fallbackSuggested } : {}),
       error: created.error,
-    };
+      ...resultMetadata,    };
   }
 
   const spawnedAt = new Date().toISOString();
@@ -129,7 +147,7 @@ export async function spawnTicketAgent(options: {
     conversationId: created.conversationId,
     model: usedModel,
     reused: false,
-  };
+      ...resultMetadata,  };
 }
 
 /** Spawns a wave of unblocked, non-conflicting todo tickets up to maxConcurrency. */
@@ -138,16 +156,18 @@ export async function spawnReadyWave(options: {
   store: TicketStore;
   inFlightSpawns: Set<string>;
   maxConcurrency: number;
+  ids?: string[];
   dashboardUrl?: string;
   antigravity: AntigravityConfig | null;
   logger?: Logger;
 }): Promise<SpawnResult[]> {
-  const { config, store, inFlightSpawns, maxConcurrency, dashboardUrl, antigravity, logger } =
+  const { config, store, inFlightSpawns, maxConcurrency, ids, dashboardUrl, antigravity, logger } =
     options;
   const snapBefore = store.scan();
   const active = snapBefore.tickets.filter((t) => t.status === 'in-progress');
   const slots = Math.max(0, maxConcurrency - active.length);
-  const ready = snapBefore.tickets.filter((t) => t.status === 'todo' && !t.blocked);
+  const allReady = snapBefore.tickets.filter((t) => t.status === 'todo' && !t.blocked);
+  const ready = ids && ids.length > 0 ? selectOrderedTickets(allReady, ids) : allReady;
   const chosenScopes = active.map((t) => t.scope);
   const spawned: SpawnResult[] = [];
 
@@ -170,6 +190,60 @@ export async function spawnReadyWave(options: {
     } finally {
       inFlightSpawns.delete(candidate.id);
     }
+  }
+  return spawned;
+}
+
+function stackGroupKey(ticket: TicketSummary): string {
+  if (ticket.spec) return `spec:${ticket.spec.toLowerCase()}`;
+  if (ticket.epic) return `epic:${ticket.epic.toLowerCase()}`;
+  const scope = ticket.scope[0]?.trim().replace(/\\/g, '/').replace(/^.//, '').replace(//+$/, '').toLowerCase();
+  return scope ? `scope:${scope}` : '';
+}
+function sliceNumber(ticket: TicketSummary): number {
+  const match = (`${ticket.key} ${ticket.id}`).match(/T(d+)/i);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+export async function spawnStackedTickets(options: { config: ProjectConfig; store: TicketStore; inFlightSpawns: Set<string>; maxConcurrency: number; ids?: string[]; category?: string; ticketId?: string; dashboardUrl?: string; antigravity: AntigravityConfig | null; logger?: Logger; }): Promise<SpawnResult[]> {
+  const { config, store, inFlightSpawns, maxConcurrency, ids, category, ticketId, dashboardUrl, antigravity, logger } = options;
+  const tickets = store.scan().tickets;
+  const todo = tickets.filter((t) => t.status === 'todo');
+  const explicitIds = ids?.map((x) => x.trim()).filter(Boolean) ?? [];
+  let ordered: TicketSummary[];
+  if (explicitIds.length > 0) {
+    ordered = selectOrderedTickets(todo, explicitIds);
+  } else {
+    let group: TicketSummary[];
+    if (ticketId) {
+      const anchor = tickets.find((t) => t.id === ticketId);
+      if (!anchor) return [];
+      const key = stackGroupKey(anchor);
+      group = todo.filter((t) => t.id === anchor.id || (key !== '' && stackGroupKey(t) === key) || scopesOverlap(t.scope, anchor.scope));
+    } else if (category) {
+      const needle = category.toLowerCase();
+      group = todo.filter((t) => [stackGroupKey(t), t.epic, t.spec, ...t.scope].some((v) => v.toLowerCase().includes(needle)));
+    } else {
+      const groups = new Map<string, TicketSummary[]>();
+      for (const t of todo) { const key = stackGroupKey(t); if (!key) continue; const list = groups.get(key) ?? []; list.push(t); groups.set(key, list); }
+      group = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+    }
+    ordered = [...group].sort((a, b) => sliceNumber(a) - sliceNumber(b) || a.id.localeCompare(b.id));
+  }
+  const active = tickets.filter((t) => t.status === 'in-progress');
+  const slots = Math.max(1, maxConcurrency - active.length);
+  const groupKey = ordered[0] ? stackGroupKey(ordered[0]) : '';
+  const activeParent = active.filter((t) => t.branch && groupKey && stackGroupKey(t) === groupKey).sort((a, b) => sliceNumber(b) - sliceNumber(a) || b.id.localeCompare(a.id))[0];
+  let prevBranch = activeParent?.branch;
+  const spawned: SpawnResult[] = [];
+  for (const candidate of ordered) {
+    if (spawned.length >= slots) break;
+    if (candidate.blocked || inFlightSpawns.has(candidate.id)) continue;
+    inFlightSpawns.add(candidate.id);
+    try {
+      const result = await spawnTicketAgent({ config, store, ticketId: candidate.id, dashboardUrl, antigravity, baseRef: prevBranch, stackedOn: prevBranch, category, logger });
+      spawned.push(result);
+      if (result.ok && result.branch) prevBranch = result.branch;
+    } finally { inFlightSpawns.delete(candidate.id); }
   }
   return spawned;
 }

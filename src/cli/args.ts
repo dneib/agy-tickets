@@ -22,6 +22,7 @@ export interface CliArgs {
   reviewId?: string;
   mergeId?: string;
   spawnWave: boolean;
+  ids?: string[];
   maxConcurrency?: number;
   metrics: boolean;
   doctor: boolean;
@@ -56,6 +57,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
     portExplicit: false,
     ignore: [],
     spawnWave: false,
+    spawnStacked: false,
     metrics: false,
     doctor: false,
     mcp: false,
@@ -113,6 +115,9 @@ export function parseCliArgs(argv: string[]): CliArgs {
       case '--spawn-wave':
         args.spawnWave = true;
         break;
+      case '--spawn-stacked':
+        args.spawnStacked = true;
+        break;
       case '--metrics':
         args.metrics = true;
         break;
@@ -152,6 +157,18 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--max-concurrency':
         args.maxConcurrency = requirePositiveNumber('--max-concurrency', next);
+        i++;
+        break;
+      case '--ids': {
+        args.ids = requireValue('--ids', next)
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+        i++;
+        break;
+      }
+      case '--category':
+        args.category = requireValue('--category', next);
         i++;
         break;
       case '--ignore': {
