@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { HandoffEvent } from '../types.ts';
 import { sendJson } from './utils.ts';
 
+const MAX_QUEUE_SIZE = 200;
+
 /** Long-poll queue and waiter registry for handoff and claim notifications. */
 export class HandoffBus {
   private readonly queue: HandoffEvent[] = [];
@@ -15,6 +17,7 @@ export class HandoffBus {
       nextWaiter(evt);
     } else {
       this.queue.push(evt);
+      if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
     }
   }
 
