@@ -410,3 +410,53 @@ select {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
+.tag.tone-0 {
+  --tone: light-dark(#2563eb, #60a5fa);
+}
+.tag.tone-1 {
+  --tone: light-dark(#0d9488, #2dd4bf);
+}
+.tag.tone-2 {
+  --tone: light-dark(#7c3aed, #a78bfa);
+}
+.tag.tone-3 {
+  --tone: light-dark(#d97706, #fbbf24);
+}
+.tag.tone-4 {
+  --tone: light-dark(#db2777, #f472b6);
+}
+.tag.tone-5 {
+  --tone: light-dark(#4f46e5, #818cf8);
+}
+.tag[class*='tone-'] {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+  border-color: color-mix(in srgb, var(--tone) 32%, transparent);
+}
+[data-tone='0'] {
+  --card-tone: light-dark(#2563eb, #60a5fa);
+}
+[data-tone='1'] {
+  --card-tone: light-dark(#0d9488, #2dd4bf);
+}
+[data-tone='2'] {
+  --card-tone: light-dark(#7c3aed, #a78bfa);
+}
+[data-tone='3'] {
+  --card-tone: light-dark(#d97706, #fbbf24);
+}
+[data-tone='4'] {
+  --card-tone: light-dark(#db2777, #f472b6);
+}
+[data-tone='5'] {
+  --card-tone: light-dark(#4f46e5, #818cf8);
+}
+.card[data-tone],
+.list-row[data-tone] {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--card-tone) 72%, transparent);
+}
+.card.selected[data-tone] {
+  box-shadow:
+    inset 3px 0 0 var(--card-tone),
+    0 0 0 1px var(--accent);
+}

@@ -23,7 +23,6 @@ import {
 } from '../ui-helpers/ui-helpers.js';
 import { renderBacklog } from '../views/backlog/backlog.js';
 import { renderBoard } from '../views/board/board.js';
-import { renderGraph } from '../views/graph/graph.js';
 import { renderList } from '../views/list/list.js';
 /** Typed element lookup that fails loudly if a required node is missing. */
 function el(id) {
@@ -35,7 +34,6 @@ const [
     boardTemplates,
     listTemplates,
     backlogTemplates,
-    graphTemplates,
     drawerTemplates,
     paletteTemplates,
     helperTemplates,
@@ -43,7 +41,6 @@ const [
     loadTemplates('views/board/board.html'),
     loadTemplates('views/list/list.html'),
     loadTemplates('views/backlog/backlog.html'),
-    loadTemplates('views/graph/graph.html'),
     loadTemplates('drawer/drawer.html'),
     loadTemplates('palette/palette.html'),
     loadTemplates('ui-helpers/ui-helpers.html'),
@@ -65,7 +62,6 @@ const specPillsEl = el('spec-pills');
 const viewBoardBtn = el('view-board');
 const viewListBtn = el('view-list');
 const viewBacklogBtn = el('view-backlog');
-const viewGraphBtn = el('view-graph');
 const backlogCountEl = el('backlog-count');
 const backlogBarEl = el('backlog-bar');
 const backlogFormEl = el('backlog-form');
@@ -92,7 +88,6 @@ const VIEWS = {
     board: (opts) => renderBoard({ ...opts, templates: boardTemplates }),
     list: (opts) => renderList({ ...opts, templates: listTemplates }),
     backlog: (opts) => renderBacklog({ ...opts, templates: backlogTemplates }),
-    graph: (opts) => renderGraph({ ...opts, templates: graphTemplates }),
 };
 let latest = null;
 const savedViewMode = localStorage.getItem('ticketsViewMode');
@@ -363,19 +358,12 @@ function render(snapshot) {
     viewBoardBtn.setAttribute('aria-pressed', String(viewMode === 'board'));
     viewListBtn.setAttribute('aria-pressed', String(viewMode === 'list'));
     viewBacklogBtn.setAttribute('aria-pressed', String(viewMode === 'backlog'));
-    viewGraphBtn.setAttribute('aria-pressed', String(viewMode === 'graph'));
     backlogBarEl.hidden = viewMode !== 'backlog';
     backlogCountEl.textContent = String(snapshot.counts.backlog);
     const autoOn = Boolean(snapshot.automation && snapshot.automation.autoSpawn);
     const agReady = Boolean(snapshot.automation && snapshot.automation.antigravityReady);
     const activeModel =
         (snapshot.automation && snapshot.automation.model) || 'gemini-4-hydrogen-medium';
-    if (![...modelSelectEl.options].some((opt) => opt.value === activeModel)) {
-        const customOpt = document.createElement('option');
-        customOpt.value = activeModel;
-        customOpt.textContent = activeModel;
-        modelSelectEl.appendChild(customOpt);
-    }
     modelSelectEl.value = activeModel;
     autoSpawnBtn.setAttribute('aria-pressed', String(autoOn));
     autoSpawnBtn.textContent = 'Auto-spawn: ' + (autoOn ? 'On' : 'Off');
@@ -441,7 +429,6 @@ const palette = createCommandPalette({
             { label: 'View: Board', hint: 'Kanban', run: () => setViewMode('board') },
             { label: 'View: List', hint: 'Grouped', run: () => setViewMode('list') },
             { label: 'View: Backlog', hint: 'Queue', run: () => setViewMode('backlog') },
-            { label: 'View: Graph', hint: 'Dependencies', run: () => setViewMode('graph') },
         ];
         const ticketItems = latest
             ? latest.tickets.map((t) => ({
@@ -487,7 +474,6 @@ backlogFormEl.addEventListener('submit', (e) => {
 viewBoardBtn.addEventListener('click', () => setViewMode('board'));
 viewListBtn.addEventListener('click', () => setViewMode('list'));
 viewBacklogBtn.addEventListener('click', () => setViewMode('backlog'));
-viewGraphBtn.addEventListener('click', () => setViewMode('graph'));
 spawnWaveBtn.addEventListener('click', () => {
     void spawnWave();
 });

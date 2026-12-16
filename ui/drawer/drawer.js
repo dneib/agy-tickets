@@ -130,9 +130,6 @@ export function renderDrawer({
               '<input id="edit-title" class="edit-input" value="' +
               esc(ticket.title) +
               '" placeholder="Title" />' +
-              '<input id="edit-model" class="edit-input mono" value="' +
-              esc(ticket.model || '') +
-              '" placeholder="Model override (e.g. gemini-4-neon-high)" />' +
               '<input id="edit-scope" class="edit-input" value="' +
               esc(ticket.scope.join(', ')) +
               '" placeholder="Scope (comma-separated paths)" />' +
@@ -236,13 +233,11 @@ export function renderDrawer({
     document.getElementById('drawer-edit-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const title = document.getElementById('edit-title');
-        const model = document.getElementById('edit-model');
         const scope = document.getElementById('edit-scope');
         const blocked = document.getElementById('edit-blocked');
         const criteria = document.getElementById('edit-criteria');
         void actions.saveTicketEdits(ticket.id, {
             title: title.value,
-            model: model.value,
             scope: scope.value
                 .split(',')
                 .map((s) => s.trim())

@@ -1,4 +1,10 @@
-import { cloneTemplate, esc, relTime, shortSpec, statusIcon } from '../../ui-helpers/ui-helpers.js';
+import {
+    categoryTag,
+    cloneTemplate,
+    relTime,
+    statusIcon,
+    ticketToneIndex,
+} from '../../ui-helpers/ui-helpers.js';
 
 export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTicket, templates }) {
     const backlogItems = items.filter((t) => t.status === 'backlog');
@@ -10,6 +16,7 @@ export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTick
         for (const ticket of backlogItems) {
             const row = cloneTemplate(templates, 'backlog-row').firstElementChild;
             row.dataset.ticketId = ticket.id;
+            row.dataset.tone = String(ticketToneIndex(ticket));
             row.classList.toggle('selected', selectedTicketId === ticket.id);
             row.querySelector('.backlog-status-icon').innerHTML = statusIcon(
                 ticket.status,
@@ -17,9 +24,7 @@ export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTick
             );
             row.querySelector('.row-key').textContent = ticket.key;
             row.querySelector('.row-title').textContent = ticket.title;
-            row.querySelector('.backlog-spec').innerHTML = ticket.spec
-                ? '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>'
-                : '';
+            row.querySelector('.backlog-spec').innerHTML = categoryTag(ticket);
             row.querySelector('.updated-label').textContent = relTime(ticket.updatedAt);
             const promote = row.querySelector('[data-promote-id]');
             if (promote) promote.dataset.promoteId = ticket.id;

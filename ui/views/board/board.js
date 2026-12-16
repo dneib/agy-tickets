@@ -3,8 +3,10 @@ import {
     cloneTemplate,
     esc,
     shortSpec,
+    categoryTag,
     statusBadge,
     statusIcon,
+    ticketToneIndex,
 } from '../../ui-helpers/ui-helpers.js';
 
 const ACTIVE_COLS = [
@@ -40,6 +42,7 @@ export function renderBoard({
             for (const ticket of group) {
                 const card = cloneTemplate(templates, 'board-card').firstElementChild;
                 card.dataset.ticketId = ticket.id;
+                card.dataset.tone = String(ticketToneIndex(ticket));
                 card.classList.toggle('selected', selectedTicketId === ticket.id);
                 card.querySelector('.card-status-icon').innerHTML = statusIcon(
                     ticket.status,
@@ -63,10 +66,12 @@ export function renderBoard({
                 if (ticket.scope.length)
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag">' +
-                            esc(ticket.scope[0]) +
-                            (ticket.scope.length > 1 ? ' +' + (ticket.scope.length - 1) : '') +
-                            '</span>',
+                        categoryTag(ticket) +
+                            (ticket.scope.length > 1
+                                ? '<span class="tag">+' +
+                                  (ticket.scope.length - 1) +
+                                  ' scope</span>'
+                                : ''),
                     );
                 if (ticket.criteria.length)
                     tags.insertAdjacentHTML(
