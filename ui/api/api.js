@@ -21,7 +21,8 @@ async function readErrorMessage(res) {
 
 export async function moveTicketApi(id, to) {
     const res = await postJson('/api/move', { id, to });
-    return res.ok ? await res.json() : null;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true, data: await res.json() };
 }
 
 export async function spawnAgentApi(id, modelOverride) {
@@ -31,7 +32,8 @@ export async function spawnAgentApi(id, modelOverride) {
 
 export async function spawnWaveApi() {
     const res = await postJson('/api/spawn-wave', {});
-    return res.ok ? await res.json() : null;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true, data: await res.json() };
 }
 
 export async function mergeTicketApi(id) {
@@ -64,17 +66,20 @@ export async function triggerManualHandoffApi(id) {
 
 export async function updateConfigApi(patch) {
     const res = await postJson('/api/config', patch);
-    return res.ok ? await res.json() : null;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true, data: await res.json() };
 }
 
 export async function pruneDoneApi() {
     const res = await fetch('/api/prune', { method: 'POST' });
-    return res.ok ? await res.json() : null;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true, data: await res.json() };
 }
 
 export async function createBacklogApi(title) {
     const res = await postJson('/api/create', { title });
-    return res.ok ? await res.json() : null;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true, data: await res.json() };
 }
 
 export async function loadSpecTextApi(specPath) {
