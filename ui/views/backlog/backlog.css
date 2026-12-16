@@ -12,16 +12,20 @@
 
 .backlog-input {
   flex: 1 1 auto;
-  padding: 7px 10px;
-  border-radius: 7px;
+  padding: 7px 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 13px;
   outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .backlog-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .backlog-submit,
@@ -29,22 +33,32 @@
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
 }
 
 .backlog-submit {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
+  font-weight: 550;
+}
+
+.backlog-submit:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .promote-btn:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--accent-border);
   color: var(--accent);
   background: var(--accent-soft);
 }
