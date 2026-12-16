@@ -31,6 +31,11 @@ async function runGit(cwd: string, args: readonly string[]): Promise<string> {
   return stdout;
 }
 
+function formatExecError(err: unknown, fallback: string): string {
+  const stderr = (err as { stderr?: Buffer | string } | null)?.stderr;
+  return (stderr ? String(stderr).trim() : String(err)) || fallback;
+}
+
 async function runShellCommand(cwd: string, command: string): Promise<void> {
   const bin = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command];
@@ -205,10 +210,9 @@ export function mergeAndCleanupWorktree(
       } catch {
         // Ignore when no merge state was created
       }
-      const stderr = (err as { stderr?: Buffer | string }).stderr;
       return {
         ok: false,
-        error: (stderr ? String(stderr).trim() : String(err)) || 'git merge failed',
+        error: formatExecError(err, 'git merge failed'),
       };
     }
 
@@ -216,16 +220,12 @@ export function mergeAndCleanupWorktree(
     try {
       await runGit(config.repoRoot, ['worktree', 'remove', '--force', review.worktree]);
     } catch (err) {
-      const stderr = (err as { stderr?: Buffer | string }).stderr;
-      warnings.push(
-        `worktree remove: ${(stderr ? String(stderr).trim() : String(err)) || 'failed'}`,
-      );
+      warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
     }
     try {
       await runGit(config.repoRoot, ['branch', '-d', review.branch]);
     } catch (err) {
-      const stderr = (err as { stderr?: Buffer | string }).stderr;
-      warnings.push(`branch delete: ${(stderr ? String(stderr).trim() : String(err)) || 'failed'}`);
+      warnings.push(`branch delete: ${formatExecError(err, 'failed')}`);
     }
     return {
       ok: true,

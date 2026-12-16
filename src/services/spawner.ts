@@ -60,13 +60,16 @@ export async function spawnTicketAgent(options: {
   const primaryModel = modelOverride || ticket.model || agConfig.model || config.model;
   const candidates = [...new Set([primaryModel, ...config.fallbackModels].filter(Boolean))];
   const promptText = buildTicketPrompt(config, ticket, wt.path, wt.branch, dashboardUrl);
+  const attemptCreate = (modelName: string) =>
+    createConversation(agConfig, {
+      title: `[${ticket.key}] ${ticket.title}`,
+      tags: ['ticket', ticket.id],
+      model: modelName,
+      promptText,
+    });
+
   let usedModel = primaryModel;
-  let created = await createConversation(agConfig, {
-    title: `[${ticket.key}] ${ticket.title}`,
-    tags: ['ticket', ticket.id],
-    model: usedModel,
-    promptText,
-  });
+  let created = await attemptCreate(usedModel);
 
   if (!created.ok && isQuotaError(created.error)) {
     for (const fallback of candidates.slice(1)) {
@@ -76,12 +79,7 @@ export async function spawnTicketAgent(options: {
         to: fallback,
       });
       usedModel = fallback;
-      created = await createConversation(agConfig, {
-        title: `[${ticket.key}] ${ticket.title}`,
-        tags: ['ticket', ticket.id],
-        model: usedModel,
-        promptText,
-      });
+      created = await attemptCreate(usedModel);
       if (created.ok || !isQuotaError(created.error)) break;
     }
   }
