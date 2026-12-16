@@ -63,6 +63,9 @@ const specPillsEl = el('spec-pills');
 const viewBoardBtn = el('view-board');
 const viewListBtn = el('view-list');
 const viewBacklogBtn = el('view-backlog');
+const themeSystemBtn = el('theme-system');
+const themeLightBtn = el('theme-light');
+const themeDarkBtn = el('theme-dark');
 const backlogCountEl = el('backlog-count');
 const backlogBarEl = el('backlog-bar');
 const backlogFormEl = el('backlog-form');
@@ -99,6 +102,22 @@ let selectedTicketId = null;
 let editingTicketId = null;
 let draggedTicketId = null;
 let logsOpen = localStorage.getItem('ticketsLogsOpen') === 'true';
+const savedTheme = localStorage.getItem('ticketsTheme');
+let themeMode = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system';
+function applyTheme(next) {
+    themeMode = next === 'light' || next === 'dark' ? next : 'system';
+    if (themeMode === 'system') {
+        delete document.documentElement.dataset.theme;
+        localStorage.removeItem('ticketsTheme');
+    } else {
+        document.documentElement.dataset.theme = themeMode;
+        localStorage.setItem('ticketsTheme', themeMode);
+    }
+    themeSystemBtn.setAttribute('aria-pressed', String(themeMode === 'system'));
+    themeLightBtn.setAttribute('aria-pressed', String(themeMode === 'light'));
+    themeDarkBtn.setAttribute('aria-pressed', String(themeMode === 'dark'));
+}
+applyTheme(themeMode);
 let alertsEnabled = localStorage.getItem('ticketsAlerts') === 'true';
 const logLines = [];
 const reviewCache = new Map();
@@ -447,6 +466,9 @@ const palette = createCommandPalette({
             { label: 'View: Board', hint: 'Kanban', run: () => setViewMode('board') },
             { label: 'View: List', hint: 'Grouped', run: () => setViewMode('list') },
             { label: 'View: Backlog', hint: 'Queue', run: () => setViewMode('backlog') },
+            { label: 'Theme: System', hint: 'Appearance', run: () => applyTheme('system') },
+            { label: 'Theme: Light', hint: 'Appearance', run: () => applyTheme('light') },
+            { label: 'Theme: Dark', hint: 'Appearance', run: () => applyTheme('dark') },
         ];
         const ticketItems = latest
             ? latest.tickets.map((t) => ({
@@ -492,6 +514,9 @@ backlogFormEl.addEventListener('submit', (e) => {
 viewBoardBtn.addEventListener('click', () => setViewMode('board'));
 viewListBtn.addEventListener('click', () => setViewMode('list'));
 viewBacklogBtn.addEventListener('click', () => setViewMode('backlog'));
+themeSystemBtn.addEventListener('click', () => applyTheme('system'));
+themeLightBtn.addEventListener('click', () => applyTheme('light'));
+themeDarkBtn.addEventListener('click', () => applyTheme('dark'));
 spawnWaveBtn.addEventListener('click', () => {
     void spawnWave();
 });

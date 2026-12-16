@@ -4,6 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        const t = localStorage.getItem('ticketsTheme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <title>Issues · Live Ticket Dashboard</title>
     <link rel="stylesheet" href="/app/app.css" />
     <link rel="stylesheet" href="/drawer/drawer.css" />
@@ -85,6 +91,73 @@
           <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List</button>
           <button id="view-backlog" type="button" class="seg-btn" aria-pressed="false">
             Backlog <span id="backlog-count" class="col-count">0</span>
+          </button>
+        </div>
+        <div class="segmented theme-seg" role="group" aria-label="Color theme">
+          <button
+            id="theme-system"
+            type="button"
+            class="seg-btn"
+            aria-pressed="true"
+            title="System theme"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <rect x="2" y="3" width="12" height="8.5" rx="1.5" />
+              <path d="M5.5 14h5M8 11.5V14" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button
+            id="theme-light"
+            type="button"
+            class="seg-btn"
+            aria-pressed="false"
+            title="Light theme"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="3.2" />
+              <path
+                d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <button
+            id="theme-dark"
+            type="button"
+            class="seg-btn"
+            aria-pressed="false"
+            title="Dark theme"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path
+                d="M13.2 10.2A5.5 5.5 0 0 1 5.8 2.8a5.5 5.5 0 1 0 7.4 7.4Z"
+                stroke-linejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </div>

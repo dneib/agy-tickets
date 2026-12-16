@@ -2,8 +2,9 @@
   max-width: 1000px;
   margin: 0 auto;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
+  box-shadow: var(--shadow-xs);
   overflow: hidden;
 }
 
@@ -12,7 +13,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  background: var(--surface-muted);
+  background: var(--surface-low);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
@@ -31,6 +32,7 @@
   border-bottom: 1px solid var(--border);
   background: transparent;
   cursor: pointer;
+  transition: background 110ms ease;
 }
 
 .list-row:last-child {

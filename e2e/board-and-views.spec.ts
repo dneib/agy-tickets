@@ -32,13 +32,20 @@ test('empty states, view/model reload persistence, duplicate backlog slugs, and 
     await page.click('[data-promote-id="backlog-fix-bug"]');
     await expect(page.locator('#backlog-count')).toHaveText('1');
 
-    // 3. Model selector & view mode persist across full page reloads
+    // 3. Theme switcher (Dark / Light / System), model selector, & view mode persist across reloads
+    await page.click('#theme-dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.selectOption('#model-select', 'gemini-4-neon-high');
     await page.click('#view-list');
     await page.reload();
     await expect(page.locator('#live-label')).toHaveText('Live');
     await expect(page.locator('#view-list')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#model-select')).toHaveValue('gemini-4-neon-high');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.click('#theme-light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.click('#theme-system');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
     await page.click('#view-board');
 
     // 4. Cross-spec dependency blocking, drawer blocker chip jump, and live unblocking
