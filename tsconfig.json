@@ -22,5 +22,5 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "ui/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "ui/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"]
 }
