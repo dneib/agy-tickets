@@ -181,8 +181,12 @@ function filteredTickets(snapshot) {
     });
 }
 async function moveTicket(id, to) {
-    const snap = await moveTicketApi(id, to);
-    if (!snap) return;
+    const result = await moveTicketApi(id, to);
+    if (!result.ok) {
+        showToast('Move failed: ' + result.error, true);
+        return;
+    }
+    const snap = result.data;
     render(snap);
     if (snap.warning) {
         showToast(snap.warning, true);
@@ -222,8 +226,12 @@ async function spawnAgent(id, modelOverride) {
     }
 }
 async function spawnWave() {
-    const snap = await spawnWaveApi();
-    if (!snap) return;
+    const result = await spawnWaveApi();
+    if (!result.ok) {
+        showToast('Spawn wave failed: ' + result.error, true);
+        return;
+    }
+    const snap = result.data;
     render(snap);
     const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
     showToast('Wave spawned ' + count + ' ticket(s)');
@@ -269,23 +277,37 @@ async function triggerManualHandoff(id) {
 }
 async function toggleAutoSpawn() {
     const next = !(latest && latest.automation && latest.automation.autoSpawn);
-    const snap = await updateConfigApi({ autoSpawn: next });
-    if (snap) render(snap);
+    const result = await updateConfigApi({ autoSpawn: next });
+    if (!result.ok) {
+        showToast('Config update failed: ' + result.error, true);
+        return;
+    }
+    render(result.data);
 }
 async function setAgentModel(model) {
-    const snap = await updateConfigApi({ model });
-    if (snap) render(snap);
+    const result = await updateConfigApi({ model });
+    if (!result.ok) {
+        showToast('Model update failed: ' + result.error, true);
+        return;
+    }
+    render(result.data);
 }
 async function pruneDoneTickets() {
-    const snap = await pruneDoneApi();
-    if (snap) render(snap);
+    const result = await pruneDoneApi();
+    if (!result.ok) {
+        showToast('Prune failed: ' + result.error, true);
+        return;
+    }
+    render(result.data);
 }
 async function createBacklogItem(title) {
-    const snap = await createBacklogApi(title);
-    if (snap) {
-        backlogInputEl.value = '';
-        render(snap);
+    const result = await createBacklogApi(title);
+    if (!result.ok) {
+        showToast('Create backlog failed: ' + result.error, true);
+        return;
     }
+    backlogInputEl.value = '';
+    render(result.data);
 }
 function drawDrawer() {
     renderDrawer({
