@@ -17,7 +17,7 @@ export default defineConfig({
       use: {
         headless: false,
         launchOptions: {
-          slowMo: 1000,
+          slowMo: 500,
         },
       },
     },
