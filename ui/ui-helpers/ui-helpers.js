@@ -45,6 +45,38 @@ export function statusIcon(status, blocked) {
     }
     return '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="color:var(--text-3);flex-shrink:0"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 2"/></svg>';
 }
+const SCOPE_PALETTE_COUNT = 6;
+export function ticketCategoryKey(ticket) {
+    const rawScope = Array.isArray(ticket.scope) && ticket.scope[0] ? ticket.scope[0] : '';
+    if (rawScope) {
+        const cleaned = rawScope
+            .split('/*')[0]
+            .replace(/^[.][/]/, '')
+            .replace(/[/]+$/, '');
+        const parts = cleaned.split('/').filter(Boolean);
+        if (
+            parts.length >= 2 &&
+            (parts[0] === 'src' || parts[0] === 'ui' || parts[0] === 'tests')
+        ) {
+            return parts[0] + '/' + parts[1];
+        }
+        return parts[0] || cleaned;
+    }
+    return ticket.epic || shortSpec(ticket.spec) || 'general';
+}
+export function ticketToneIndex(ticket) {
+    const key = ticketCategoryKey(ticket);
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) {
+        hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    }
+    return hash % SCOPE_PALETTE_COUNT;
+}
+export function categoryTag(ticket) {
+    const label = ticketCategoryKey(ticket);
+    const tone = ticketToneIndex(ticket);
+    return '<span class="tag tone-' + tone + '">' + esc(label) + '</span>';
+}
 export function shortSpec(spec) {
     return spec ? spec.replace(/^docs\/specs\//, '').replace(/\.md$/, '') : '';
 }

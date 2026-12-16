@@ -4,8 +4,10 @@ import {
     esc,
     relTime,
     shortSpec,
+    categoryTag,
     statusBadge,
     statusIcon,
+    ticketToneIndex,
 } from '../../ui-helpers/ui-helpers.js';
 
 const ALL_COLS = [
@@ -32,6 +34,7 @@ export function renderList({ workspaceEl, items, latest, selectedTicketId, templ
             for (const ticket of group) {
                 const row = cloneTemplate(templates, 'list-row').firstElementChild;
                 row.dataset.ticketId = ticket.id;
+                row.dataset.tone = String(ticketToneIndex(ticket));
                 row.classList.toggle('selected', selectedTicketId === ticket.id);
                 row.querySelector('.list-status-icon').innerHTML = statusIcon(
                     ticket.status,
@@ -50,7 +53,8 @@ export function renderList({ workspaceEl, items, latest, selectedTicketId, templ
                             esc(ticket.implementedIn) +
                             '</span>',
                     );
-                if (ticket.spec)
+                if (ticket.scope.length) tags.insertAdjacentHTML('beforeend', categoryTag(ticket));
+                else if (ticket.spec)
                     tags.insertAdjacentHTML(
                         'beforeend',
                         '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>',
