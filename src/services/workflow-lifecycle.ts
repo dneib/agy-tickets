@@ -37,6 +37,7 @@ export class WorkflowLifecycleService {
       staleAlertedAt: '',
     });
     this.context.knownInProgress.delete(ticket.id);
+    this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
