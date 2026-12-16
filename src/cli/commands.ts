@@ -17,6 +17,7 @@ import {
   runFinalize,
   runHandoff,
   runMerge,
+  runSpawnStacked,
   runSpawnWave,
   runStatus,
   runWaitHandoff,
@@ -35,6 +36,7 @@ const COMMANDS: Array<[match: (args: CliArgs) => boolean, run: CommandHandler]> 
   [(a) => Boolean(a.finalizeId), (a, _config, client) => runFinalize(a, client)],
   [(a) => a.waitHandoff, (a, _config, client) => runWaitHandoff(a, client)],
   [(a) => Boolean(a.mergeId), (a, _config, client) => runMerge(a, client)],
+  [(a) => a.spawnStacked, (a, _config, client) => runSpawnStacked(a, client)],
   [(a) => a.spawnWave, (a, _config, client) => runSpawnWave(a, client)],
   [
     (a) => a.mcp,

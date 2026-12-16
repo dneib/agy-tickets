@@ -10,12 +10,7 @@ function agHeaders(csrfToken: string): Record<string, string> {
 
 export async function createConversation(
   agConfig: AntigravityConfig,
-  payload: {
-    title: string;
-    tags: string[];
-    model?: string;
-    promptText: string;
-  },
+  payload: { title: string; tags: string[]; model?: string; promptText: string },
 ): Promise<{ ok: true; conversationId: string } | { ok: false; error: string }> {
   const res = await fetch(
     `http://${agConfig.lsAddress}/product.v1.ConversationService/CreateConversation`,
@@ -31,17 +26,14 @@ export async function createConversation(
       }),
     },
   );
-  if (!res.ok) {
+  if (!res.ok)
     return { ok: false, error: `CreateConversation HTTP ${res.status}: ${await res.text()}` };
-  }
   const data = (await res.json()) as { conversation?: { id?: string } };
   const conversationId = data.conversation?.id ?? '';
-  if (!conversationId) {
+  if (!conversationId)
     return { ok: false, error: 'CreateConversation returned no conversation id' };
-  }
   return { ok: true, conversationId };
 }
-
 export function isQuotaError(message: string): boolean {
   return /429|quota|rate.?limit|exhausted|resource_exhausted/i.test(message);
 }

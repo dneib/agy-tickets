@@ -166,7 +166,13 @@ export interface TicketClient {
   finalize: (id: string, archive?: boolean) => Promise<TicketFinalizeResponse>;
   merge: (id: string, archive?: boolean) => Promise<TicketMergeResponse>;
   spawn: (id: string, model?: string) => Promise<TicketSpawnResponse>;
-  spawnWave: (maxConcurrency?: number) => Promise<TicketWaveResponse>;
+  spawnWave: (maxConcurrency?: number, ids?: string[]) => Promise<TicketWaveResponse>;
+  spawnStacked: (options?: {
+    maxConcurrency?: number;
+    ids?: string[];
+    category?: string;
+    ticketId?: string;
+  }) => Promise<TicketWaveResponse>;
   followup: (id: string, message: string) => Promise<{ ok: true; conversationId: string }>;
   prune: () => Promise<{ pruned: string[]; snapshot: DashboardSnapshot }>;
   waitHandoff: (timeoutSeconds?: number) => Promise<HandoffEvent | null>;
@@ -274,11 +280,26 @@ export function createTicketClient(options: {
         'spawn',
       );
     },
-    spawnWave(maxConcurrency) {
+    spawnWave(maxConcurrency, ids) {
       return postJson<TicketWaveResponse>(
         `${target.url}/api/spawn-wave`,
-        maxConcurrency ? { maxConcurrency } : {},
+        {
+          ...(maxConcurrency ? { maxConcurrency } : {}),
+          ...(ids && ids.length > 0 ? { ids } : {}),
+        },
         'spawn-wave',
+      );
+    },
+    spawnStacked(options = {}) {
+      return postJson<TicketWaveResponse>(
+        `${target.url}/api/spawn-stacked`,
+        {
+          ...(options.maxConcurrency ? { maxConcurrency: options.maxConcurrency } : {}),
+          ...(options.ids && options.ids.length > 0 ? { ids: options.ids } : {}),
+          ...(options.category ? { category: options.category } : {}),
+          ...(options.ticketId ? { id: options.ticketId } : {}),
+        },
+        'spawn-stacked',
       );
     },
     followup(id, message) {

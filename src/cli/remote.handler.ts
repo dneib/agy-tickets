@@ -81,8 +81,22 @@ export async function runMerge(args: ParsedCliArgs, client: TicketClient): Promi
   }
 }
 
+export async function runSpawnStacked(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const data = await client.spawnStacked({
+    maxConcurrency: args.maxConcurrency,
+    category: args.category,
+    ids: args.ids,
+  });
+  if (args.json) {
+    console.log(JSON.stringify(data.spawned ?? [], null, 2));
+  } else {
+    const okCount = (data.spawned ?? []).filter((x) => x.ok).length;
+    console.log(`SPAWN_STACKED spawned=${okCount}`);
+  }
+}
+
 export async function runSpawnWave(args: ParsedCliArgs, client: TicketClient): Promise<void> {
-  const data = await client.spawnWave(args.maxConcurrency);
+  const data = await client.spawnWave(args.maxConcurrency, args.ids);
   if (args.json) {
     console.log(JSON.stringify(data.spawned ?? [], null, 2));
   } else {

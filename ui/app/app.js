@@ -7,6 +7,8 @@ import {
     pruneDoneApi,
     saveTicketEditsApi,
     spawnAgentApi,
+    spawnStackedApi,
+    spawnStackedApi,
     spawnWaveApi,
     sendFollowupApi,
     triggerManualHandoffApi,
@@ -68,6 +70,8 @@ const backlogFormEl = el('backlog-form');
 const backlogInputEl = el('backlog-input');
 const modelSelectEl = el('model-select');
 const spawnWaveBtn = el('spawn-wave-btn');
+const spawnStackedBtn = el('spawn-stacked-btn');
+const spawnStackedBtn = el('spawn-stacked-btn');
 const autoSpawnBtn = el('auto-spawn-btn');
 const notifyBtn = el('notify-btn');
 const logsBtn = el('logs-btn');
@@ -230,6 +234,28 @@ async function spawnWave() {
     render(snap);
     const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
     showToast('Wave spawned ' + count + ' ticket(s)');
+}
+async function spawnStacked() {
+    const result = await spawnStackedApi();
+    if (!result.ok) {
+        showToast('Spawn stacked failed: ' + result.error, true);
+        return;
+    }
+    const snap = result.data;
+    render(snap);
+    const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
+    showToast('Stacked spawned ' + count + ' ticket(s)');
+}
+async function spawnStacked() {
+    const result = await spawnStackedApi();
+    if (!result.ok) {
+        showToast('Spawn stacked failed: ' + result.error, true);
+        return;
+    }
+    const snap = result.data;
+    render(snap);
+    const count = Array.isArray(snap.spawned) ? snap.spawned.filter((s) => s.ok).length : 0;
+    showToast('Stacked spawned ' + count + ' ticket(s)');
 }
 async function mergeTicketWorktree(id) {
     const result = await mergeTicketApi(id);
@@ -421,6 +447,16 @@ const palette = createCommandPalette({
             },
             { label: 'Action: Spawn Ready Wave', hint: 'Worktrees', run: () => void spawnWave() },
             {
+                label: 'Action: Spawn Stacked Slice',
+                hint: 'Worktrees',
+                run: () => void spawnStacked(),
+            },
+            {
+                label: 'Action: Spawn Stacked Slice',
+                hint: 'Worktrees',
+                run: () => void spawnStacked(),
+            },
+            {
                 label: 'Action: Prune Completed',
                 hint: 'Cleanup',
                 run: () => void pruneDoneTickets(),
@@ -476,6 +512,12 @@ viewListBtn.addEventListener('click', () => setViewMode('list'));
 viewBacklogBtn.addEventListener('click', () => setViewMode('backlog'));
 spawnWaveBtn.addEventListener('click', () => {
     void spawnWave();
+});
+spawnStackedBtn.addEventListener('click', () => {
+    void spawnStacked();
+});
+spawnStackedBtn.addEventListener('click', () => {
+    void spawnStacked();
 });
 autoSpawnBtn.addEventListener('click', () => {
     void toggleAutoSpawn();
