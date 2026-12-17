@@ -336,6 +336,10 @@ export class WorkflowService {
     return this.lifecycleService.finalize(id, shouldArchive);
   }
 
+  abort(id: string, shouldArchive = true) {
+    return this.lifecycleService.abort(id, shouldArchive);
+  }
+
   updateConfig(patch: WorkflowConfigPatch) {
     return this.stateService.updateConfig(patch);
   }

@@ -14,6 +14,7 @@ import {
   runWaitClaim,
 } from './local.handler.ts';
 import {
+  runAbort,
   runFinalize,
   runHandoff,
   runMerge,
@@ -34,6 +35,7 @@ const COMMANDS: Array<[match: (args: CliArgs) => boolean, run: CommandHandler]> 
   [(a) => a.status, (a, _config, client) => runStatus(a, client)],
   [(a) => Boolean(a.handoffId), (a, _config, client) => runHandoff(a, client)],
   [(a) => Boolean(a.finalizeId), (a, _config, client) => runFinalize(a, client)],
+  [(a) => Boolean(a.abortId), (a, _config, client) => runAbort(a, client)],
   [(a) => a.waitHandoff, (a, _config, client) => runWaitHandoff(a, client)],
   [(a) => Boolean(a.mergeId), (a, _config, client) => runMerge(a, client)],
   [(a) => a.spawnStacked, (a, _config, client) => runSpawnStacked(a, client)],

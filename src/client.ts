@@ -27,6 +27,14 @@ export type TicketMoveResult =
   DashboardSnapshot | { movedFrom: TicketStatus; pruned: string[] } | null;
 export type TicketHandoffResponse = DashboardSnapshot & { handoff?: HandoffEvent };
 export type TicketFinalizeResponse = DashboardSnapshot & { pruned?: string[] };
+export type TicketAbortResponse = DashboardSnapshot & {
+  aborted?: {
+    ticketId: string;
+    removedWorktree: boolean;
+    removedBranch: boolean;
+    warning?: string;
+  };
+};
 export type TicketMergeResponse = DashboardSnapshot & {
   merged?: { commit: string; baseBranch: string };
   pruned?: string[];
@@ -164,6 +172,7 @@ export interface TicketClient {
     force?: boolean;
   }) => Promise<TicketHandoffResponse>;
   finalize: (id: string, archive?: boolean) => Promise<TicketFinalizeResponse>;
+  abort: (id: string, archive?: boolean) => Promise<TicketAbortResponse>;
   merge: (id: string, archive?: boolean) => Promise<TicketMergeResponse>;
   spawn: (id: string, model?: string) => Promise<TicketSpawnResponse>;
   spawnWave: (maxConcurrency?: number, ids?: string[]) => Promise<TicketWaveResponse>;
@@ -270,6 +279,9 @@ export function createTicketClient(options: {
         { id, archive },
         'finalize',
       );
+    },
+    abort(id, archive = true) {
+      return postJson<TicketAbortResponse>(`${target.url}/api/abort`, { id, archive }, 'abort');
     },
     merge(id, archive = true) {
       return postJson<TicketMergeResponse>(`${target.url}/api/merge`, { id, archive }, 'merge');
