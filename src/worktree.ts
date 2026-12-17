@@ -323,19 +323,28 @@ export function mergeAndCleanupWorktree(
       };
     }
 
-    let commit: string;
     try {
-      await runGit(config.repoRoot, ['merge', '--no-edit', review.branch]);
-      commit = (await runGit(config.repoRoot, ['rev-parse', '--short', 'HEAD'])).trim();
+      await runGit(review.worktree, ['rebase', review.baseBranch]);
     } catch (err) {
       try {
-        await runGit(config.repoRoot, ['merge', '--abort']);
+        await runGit(review.worktree, ['rebase', '--abort']);
       } catch {
-        // Ignore when no merge state was created
+        // Ignore when no rebase state was created
       }
       return {
         ok: false,
-        error: formatExecError(err, 'git merge failed'),
+        error: formatExecError(err, 'git rebase failed'),
+      };
+    }
+
+    let commit: string;
+    try {
+      await runGit(config.repoRoot, ['merge', '--ff-only', review.branch]);
+      commit = (await runGit(config.repoRoot, ['rev-parse', '--short', 'HEAD'])).trim();
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatExecError(err, 'git merge --ff-only failed'),
       };
     }
 

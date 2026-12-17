@@ -76,3 +76,48 @@ void test('ensureTicketWorktree creates and idempotently reuses isolated ticket 
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+void test('mergeAndCleanupWorktree rebases diverged ticket branches for linear ff-only history', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-wt-ff-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Test\n');
+    execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const config = loadProjectConfig({ cwd: repoDir, worktreeDir: worktreesDir });
+    const wtA = await ensureTicketWorktree(config, 'wave-T01-alpha');
+    const wtB = await ensureTicketWorktree(config, 'wave-T02-beta');
+
+    writeFileSync(join(wtA.path, 'alpha.txt'), 'alpha\n');
+    execFileSync('git', ['add', 'alpha.txt'], { cwd: wtA.path, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: add alpha'], { cwd: wtA.path, stdio: 'ignore' });
+
+    writeFileSync(join(wtB.path, 'beta.txt'), 'beta\n');
+    execFileSync('git', ['add', 'beta.txt'], { cwd: wtB.path, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: add beta'], { cwd: wtB.path, stdio: 'ignore' });
+
+    const mergeA = await mergeAndCleanupWorktree(config, 'wave-T01-alpha');
+    assert.equal(mergeA.ok, true);
+    const mergeB = await mergeAndCleanupWorktree(config, 'wave-T02-beta');
+    assert.equal(mergeB.ok, true);
+
+    const mergeCount = execFileSync('git', ['rev-list', '--merges', '--count', 'HEAD'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(mergeCount, '0');
+    assert.equal(existsSync(join(repoDir, 'alpha.txt')), true);
+    assert.equal(existsSync(join(repoDir, 'beta.txt')), true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
