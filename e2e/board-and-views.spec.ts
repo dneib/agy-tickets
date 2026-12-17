@@ -6,10 +6,14 @@ import { createE2eWorkspace } from './harness.ts';
 test('empty states, view/model reload persistence, duplicate backlog slugs, and dependency navigation', async ({
   page,
 }) => {
-  const ws = await createE2eWorkspace({ autoSpawn: false });
+  const ws = await createE2eWorkspace({
+    autoSpawn: false,
+    hostConfig: { model: 'custom-model-v1' },
+  });
   try {
     await page.goto(ws.dashboard.url);
     await expect(page.locator('#live-label')).toHaveText('Live');
+    await expect(page.locator('#model-select')).toHaveValue('custom-model-v1');
 
     // 1. Empty states render cleanly across Board, List, and Backlog
     await expect(page.locator('.empty')).toHaveCount(3);
@@ -75,6 +79,12 @@ test('empty states, view/model reload persistence, duplicate backlog slugs, and 
     await page.click('[data-move-to="done"]');
     await page.click('#drawer-close');
     await expect(widgetCard.locator('.tag')).toContainText(['Ready']);
+
+    // 5. Drag-and-drop card from Todo to In Progress column
+    await widgetCard.dragTo(page.locator('[data-status-col="in-progress"]'));
+    await expect(
+      page.locator('[data-status-col="in-progress"] [data-ticket-id="ui-T01-widget"]'),
+    ).toBeVisible();
   } finally {
     await ws.cleanup();
   }

@@ -118,6 +118,20 @@ test('CLI commands, reactive claim/blocked/handoff loops, --no-archive, and --re
     expect(existsSync(join(ws.ticketsRoot, 'done', 'cli-T01-base.md'))).toBe(false);
     expect(existsSync(join(ws.ticketsRoot, 'done', 'cli-T02-top.md'))).toBe(false);
 
+    // Direct merge without --handoff still counts as completed in metrics
+    ws.writeTicket(
+      'todo',
+      'cli-T03-direct',
+      '# CLI — T03: Direct merge\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
+    await fetch(`${ws.dashboard.url}/api/spawn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'cli-T03-direct' }),
+    });
+    ws.commitInWorktree('cli-T03-direct', 'cli-direct.ts');
+    await execFileAsync('node', [cliPath, '--merge', 'cli-T03-direct'], { cwd: ws.repoRoot, env });
+
     // 6. Toggle autoSpawn=false -> --wait wakes on CLAIM when ticket moves to in-progress, and --wait-claim works standalone
     await fetch(`${ws.dashboard.url}/api/config`, {
       method: 'POST',
@@ -147,7 +161,7 @@ test('CLI commands, reactive claim/blocked/handoff loops, --no-archive, and --re
       encoding: 'utf8',
     });
     const metrics = JSON.parse(metricsJson) as { totalEvents: number; totalCompleted: number };
-    expect(metrics.totalCompleted).toBeGreaterThanOrEqual(2);
+    expect(metrics.totalCompleted).toBe(3);
 
     const { stdout: doctorJson } = await execFileAsync('node', [cliPath, '--doctor', '--json'], {
       cwd: ws.repoRoot,
