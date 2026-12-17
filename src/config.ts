@@ -13,6 +13,7 @@ interface RawHostConfig {
   fallbackModels?: string[];
   staleMinutes?: number;
   worktreeSetupCommand?: string;
+  reuseWorktrees?: boolean;
   verifyCommand?: string;
 }
 
@@ -106,6 +107,7 @@ export function loadProjectConfig(
     staleMinutes:
       typeof raw.staleMinutes === 'number' && raw.staleMinutes > 0 ? raw.staleMinutes : 10,
     worktreeSetupCommand: raw.worktreeSetupCommand ?? '',
+    reuseWorktrees: raw.reuseWorktrees === true,
     verifyCommand: raw.verifyCommand ?? '',
   };
 }

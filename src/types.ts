@@ -64,6 +64,7 @@ export interface ProjectConfig {
   fallbackModels: string[];
   staleMinutes: number;
   worktreeSetupCommand: string;
+  reuseWorktrees: boolean;
   verifyCommand: string;
 }
 

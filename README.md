@@ -7,6 +7,7 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 - **Local-first Kanban + Backlog (`docs/tickets/{backlog,todo,in-progress,done}`):** Folder is status; completed specs auto-prune from `done/` once every sibling ticket of that spec finishes (skipping active worktrees until merged). Runtime agent bindings and UI toggles persist atomically in `.agy-tickets-state.json`, and active daemons register in `.agy-tickets-server.json` for automatic repo-scoped CLI/MCP discovery without `--port`.
 - **Unified reactive loop (`--wait` / `--wait-handoff`):** Follows the dashboard UI's `Auto-spawn` toggle using unlimited long-polling (`node:http`). When `Auto-spawn` is **Off**, dragging a ticket to `In Progress` wakes the listener with `CLAIM <id>: <title>`; when **On**, it spawns an isolated worktree agent and waits for explicit handoff or stale escalation (`HANDOFF <id> ... reason=handoff|blocked|stale`).
 - **Worktree orchestration & safety:**
+  - **Reusable worktree slots (`reuseWorktrees: true`):** Reuses persistent `slot-1`, `slot-2`, ... directories across tickets using `git clean -fd` and detached HEAD on merge/abort, preserving gitignored build caches (`target/`, `node_modules/`, `.venv/`, `build/`).
   - **Scope conflict detection:** Highlights overlapping `Scope:` paths/directories/globs across `in-progress` tickets (`Conflict: <keys>`).
   - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency` (optionally scoped with `--ids`).
   - **Stacked spawning (`--spawn-stacked`):** Spawns related `todo` tickets sequentially with each branch stacked on its predecessor (or an active `in-progress` parent), selectable by `--ids`, `--category`, or largest spec/scope group.
@@ -43,6 +44,7 @@ Place at the host repository root to customize paths, concurrency, fallback mode
   "fallbackModels": ["gemini-4-hydrogen-medium", "flash"],
   "staleMinutes": 10,
   "worktreeSetupCommand": "pnpm install --prefer-offline",
+  "reuseWorktrees": true,
   "verifyCommand": "just check && just lint && just test"
 }
 ```

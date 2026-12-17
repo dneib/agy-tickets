@@ -1,17 +1,24 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { SAFE_ID_RE, type ProjectConfig, type WorktreeReview } from './types.ts';
 
 const execFileAsync = promisify(execFile);
 const repoLocks = new Map<string, Promise<unknown>>();
+const SLOT_NAME_RE = /^slot-\d+$/;
 
 export interface WorktreeInfo {
   path: string;
   branch: string;
   created: boolean;
+}
+
+interface GitWorktreeEntry {
+  path: string;
+  branch?: string;
+  detached: boolean;
 }
 
 /** Serializes repository-mutating git operations per repoRoot to avoid index.lock races. */
@@ -42,6 +49,54 @@ async function runShellCommand(cwd: string, command: string): Promise<void> {
   await execFileAsync(bin, args, { cwd, encoding: 'utf8' });
 }
 
+async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEntry[]> {
+  try {
+    const out = await runGit(repoRoot, ['worktree', 'list', '--porcelain']);
+    const entries: GitWorktreeEntry[] = [];
+    for (const block of out.trim().split(/\r?\n\r?\n/)) {
+      if (!block.trim()) continue;
+      let path = '';
+      let branch: string | undefined;
+      let detached = false;
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith('worktree ')) {
+          path = resolve(line.slice('worktree '.length).trim());
+        } else if (line.startsWith('branch ')) {
+          branch = line.slice('branch '.length).trim();
+        } else if (line.trim() === 'detached') {
+          detached = true;
+        }
+      }
+      if (path) {
+        entries.push({ path, ...(branch ? { branch } : {}), detached });
+      }
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+async function findWorktreeForBranch(
+  repoRoot: string,
+  branch: string,
+): Promise<string | undefined> {
+  const ref = `refs/heads/${branch}`;
+  const entries = await listGitWorktrees(repoRoot);
+  return entries.find((entry) => entry.branch === ref)?.path;
+}
+
+function isSlotPath(worktreePath: string): boolean {
+  return SLOT_NAME_RE.test(basename(worktreePath));
+}
+
+async function releaseSlot(repoRoot: string, slotPath: string, baseBranch: string): Promise<void> {
+  await runGit(slotPath, ['reset', '--hard']);
+  await runGit(slotPath, ['clean', '-fd']);
+  await runGit(slotPath, ['checkout', '--detach', baseBranch]);
+  void repoRoot;
+}
+
 /** Returns the current base branch name of the host repository. */
 export async function getBaseBranch(repoRoot: string): Promise<string> {
   try {
@@ -63,11 +118,8 @@ export function ensureTicketWorktree(
   }
   return withRepoLock(config.repoRoot, async () => {
     const branch = `${config.branchPrefix}${ticketId}`;
-    const worktreePath = join(config.worktreesDir, ticketId);
-    if (existsSync(join(worktreePath, '.git'))) {
-      return { path: worktreePath, branch, created: false };
-    }
-    await mkdir(config.worktreesDir, { recursive: true });
+    const startPoint = options.baseRef || 'HEAD';
+
     let branchExists = false;
     try {
       await runGit(config.repoRoot, ['rev-parse', '--verify', `refs/heads/${branch}`]);
@@ -75,7 +127,64 @@ export function ensureTicketWorktree(
     } catch {
       branchExists = false;
     }
-    const startPoint = options.baseRef || 'HEAD';
+
+    if (config.reuseWorktrees) {
+      const existingForBranch = await findWorktreeForBranch(config.repoRoot, branch);
+      if (existingForBranch && existsSync(join(existingForBranch, '.git'))) {
+        return { path: existingForBranch, branch, created: false };
+      }
+
+      await mkdir(config.worktreesDir, { recursive: true });
+      const entries = await listGitWorktrees(config.repoRoot);
+      const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
+      const ticketRefPrefix = `refs/heads/${config.branchPrefix}`;
+
+      let slotIndex = 1;
+      let slotPath = '';
+      let registeredEntry: GitWorktreeEntry | undefined;
+      while (true) {
+        const candidate = resolve(join(config.worktreesDir, `slot-${slotIndex}`));
+        const entry = entryByPath.get(candidate);
+        const busy = Boolean(entry?.branch && entry.branch.startsWith(ticketRefPrefix));
+        if (!busy) {
+          slotPath = candidate;
+          registeredEntry = entry;
+          break;
+        }
+        slotIndex += 1;
+      }
+
+      if (registeredEntry && existsSync(join(slotPath, '.git'))) {
+        await runGit(slotPath, ['reset', '--hard']);
+        await runGit(slotPath, ['clean', '-fd']);
+        const checkoutArgs = branchExists
+          ? ['checkout', branch]
+          : ['checkout', '-b', branch, startPoint];
+        await runGit(slotPath, checkoutArgs);
+        if (config.worktreeSetupCommand.trim()) {
+          await runShellCommand(slotPath, config.worktreeSetupCommand);
+        }
+        return { path: slotPath, branch, created: false };
+      }
+
+      if (existsSync(slotPath)) {
+        await rm(slotPath, { recursive: true, force: true });
+      }
+      const addArgs = branchExists
+        ? ['worktree', 'add', slotPath, branch]
+        : ['worktree', 'add', '-b', branch, slotPath, startPoint];
+      await runGit(config.repoRoot, addArgs);
+      if (config.worktreeSetupCommand.trim()) {
+        await runShellCommand(slotPath, config.worktreeSetupCommand);
+      }
+      return { path: slotPath, branch, created: true };
+    }
+
+    const worktreePath = join(config.worktreesDir, ticketId);
+    if (existsSync(join(worktreePath, '.git'))) {
+      return { path: worktreePath, branch, created: false };
+    }
+    await mkdir(config.worktreesDir, { recursive: true });
     const args = branchExists
       ? ['worktree', 'add', worktreePath, branch]
       : ['worktree', 'add', '-b', branch, worktreePath, startPoint];
@@ -97,7 +206,8 @@ export async function inspectTicketWorktree(
   }
   const branch = `${config.branchPrefix}${ticketId}`;
   const baseBranch = await getBaseBranch(config.repoRoot);
-  const worktree = join(config.worktreesDir, ticketId);
+  const worktree =
+    (await findWorktreeForBranch(config.repoRoot, branch)) ?? join(config.worktreesDir, ticketId);
   const exists = existsSync(join(worktree, '.git'));
   if (!exists) {
     return {
@@ -219,10 +329,18 @@ export function mergeAndCleanupWorktree(
     }
 
     const warnings: string[] = [];
-    try {
-      await runGit(config.repoRoot, ['worktree', 'remove', '--force', review.worktree]);
-    } catch (err) {
-      warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+    if (config.reuseWorktrees && isSlotPath(review.worktree)) {
+      try {
+        await releaseSlot(config.repoRoot, review.worktree, review.baseBranch);
+      } catch (err) {
+        warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
+      }
+    } else {
+      try {
+        await runGit(config.repoRoot, ['worktree', 'remove', '--force', review.worktree]);
+      } catch (err) {
+        warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+      }
     }
     try {
       await runGit(config.repoRoot, ['branch', '-d', review.branch]);
@@ -238,7 +356,7 @@ export function mergeAndCleanupWorktree(
   });
 }
 
-/** Force-removes a ticket's worktree and deletes its branch (even if unmerged). */
+/** Force-removes (or releases, when reuseWorktrees is enabled) a ticket worktree and deletes its branch. */
 export function cleanupTicketWorktree(
   config: ProjectConfig,
   ticketId: string,
@@ -248,17 +366,28 @@ export function cleanupTicketWorktree(
   }
   return withRepoLock(config.repoRoot, async () => {
     const branch = `${config.branchPrefix}${ticketId}`;
-    const worktreePath = join(config.worktreesDir, ticketId);
+    const baseBranch = await getBaseBranch(config.repoRoot);
+    const worktreePath =
+      (await findWorktreeForBranch(config.repoRoot, branch)) ?? join(config.worktreesDir, ticketId);
     const warnings: string[] = [];
     let removedWorktree = false;
     let removedBranch = false;
 
     if (existsSync(worktreePath)) {
-      try {
-        await runGit(config.repoRoot, ['worktree', 'remove', '--force', worktreePath]);
-        removedWorktree = true;
-      } catch (err) {
-        warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+      if (config.reuseWorktrees && isSlotPath(worktreePath)) {
+        try {
+          await releaseSlot(config.repoRoot, worktreePath, baseBranch);
+          removedWorktree = true;
+        } catch (err) {
+          warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
+        }
+      } else {
+        try {
+          await runGit(config.repoRoot, ['worktree', 'remove', '--force', worktreePath]);
+          removedWorktree = true;
+        } catch (err) {
+          warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+        }
       }
     }
 
