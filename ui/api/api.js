@@ -27,7 +27,22 @@ export async function moveTicketApi(id, to) {
 
 export async function spawnAgentApi(id, modelOverride) {
     const res = await postJson('/api/spawn', modelOverride ? { id, model: modelOverride } : { id });
-    return await res.json();
+    const raw = await res.text();
+    let data = null;
+    try {
+        data = raw ? JSON.parse(raw) : null;
+    } catch {
+        // Fall back to plain text response
+    }
+    if (data && data.spawn) {
+        return { ok: res.ok, data };
+    }
+    if (!res.ok) {
+        const error =
+            data && typeof data.error === 'string' ? data.error : raw || `HTTP ${res.status}`;
+        return { ok: false, error };
+    }
+    return { ok: true, data: data ?? {} };
 }
 
 export async function spawnWaveApi() {
