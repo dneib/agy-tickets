@@ -12,27 +12,31 @@ export async function createConversation(
   agConfig: AntigravityConfig,
   payload: { title: string; tags: string[]; model?: string; promptText: string },
 ): Promise<{ ok: true; conversationId: string } | { ok: false; error: string }> {
-  const res = await fetch(
-    `http://${agConfig.lsAddress}/product.v1.ConversationService/CreateConversation`,
-    {
-      method: 'POST',
-      headers: agHeaders(agConfig.csrfToken),
-      body: JSON.stringify({
-        ...(agConfig.projectId ? { projectId: agConfig.projectId } : {}),
-        title: payload.title,
-        tags: payload.tags,
-        model: payload.model ?? agConfig.model ?? 'gemini-4-hydrogen-medium',
-        prompt: [{ text: payload.promptText }],
-      }),
-    },
-  );
-  if (!res.ok)
-    return { ok: false, error: `CreateConversation HTTP ${res.status}: ${await res.text()}` };
-  const data = (await res.json()) as { conversation?: { id?: string } };
-  const conversationId = data.conversation?.id ?? '';
-  if (!conversationId)
-    return { ok: false, error: 'CreateConversation returned no conversation id' };
-  return { ok: true, conversationId };
+  try {
+    const res = await fetch(
+      `http://${agConfig.lsAddress}/product.v1.ConversationService/CreateConversation`,
+      {
+        method: 'POST',
+        headers: agHeaders(agConfig.csrfToken),
+        body: JSON.stringify({
+          ...(agConfig.projectId ? { projectId: agConfig.projectId } : {}),
+          title: payload.title,
+          tags: payload.tags,
+          model: payload.model ?? agConfig.model ?? 'gemini-4-hydrogen-medium',
+          prompt: [{ text: payload.promptText }],
+        }),
+      },
+    );
+    if (!res.ok)
+      return { ok: false, error: `CreateConversation HTTP ${res.status}: ${await res.text()}` };
+    const data = (await res.json()) as { conversation?: { id?: string } };
+    const conversationId = data.conversation?.id ?? '';
+    if (!conversationId)
+      return { ok: false, error: 'CreateConversation returned no conversation id' };
+    return { ok: true, conversationId };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 export function isQuotaError(message: string): boolean {
   return /429|quota|rate.?limit|exhausted|resource_exhausted/i.test(message);

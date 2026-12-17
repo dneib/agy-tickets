@@ -239,6 +239,7 @@ export class WorkflowService {
         antigravity: this.currentAgConfig(),
         modelOverride,
         logger: this.logger,
+        knownInProgress: this.knownInProgress,
       });
     } finally {
       this.inFlightSpawns.delete(id);
@@ -266,6 +267,7 @@ export class WorkflowService {
       dashboardUrl: this.dashboardUrl,
       antigravity: this.currentAgConfig(),
       logger: this.logger,
+      knownInProgress: this.knownInProgress,
     });
     const snapshot = await this.buildSnapshot(true);
     void this.broadcast();
@@ -295,6 +297,7 @@ export class WorkflowService {
       dashboardUrl: this.dashboardUrl,
       antigravity: this.currentAgConfig(),
       logger: this.logger,
+      knownInProgress: this.knownInProgress,
     });
     const snapshot = await this.buildSnapshot(true);
     void this.broadcast();

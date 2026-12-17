@@ -62,7 +62,6 @@ test('drawer editing, spec preview, stale agent escalation, followups, and manua
 
     // 4. Send follow-up instruction from drawer after SSE broadcast and review load settle
     await expect(page.locator('#review-box')).toContainText('Clean');
-    await page.waitForTimeout(150);
     await page.fill('#followup-input', 'Please add an edge-case unit test');
     await page.click('#drawer-followup-form button[type="submit"]');
     await expect(page.locator('#toast')).toContainText('Sent follow-up');
