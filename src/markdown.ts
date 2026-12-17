@@ -146,16 +146,24 @@ export function serializeBacklogTicket(title: string): string {
   ].join('\n');
 }
 
-function applyUpsertFields(lines: string[], fields: Record<string, string | undefined>): void {
+type UpsertFieldValue = string | { raw: string } | undefined;
+
+function formatCodeList(items: readonly string[]): string {
+  return items.map((item) => `\`${item}\``).join(', ');
+}
+
+function applyUpsertFields(lines: string[], fields: Record<string, UpsertFieldValue>): void {
   for (const [label, value] of Object.entries(fields)) {
     if (value === undefined) continue;
     const prefix = `- **${label}:**`;
     const existingIndex = lines.findIndex((line) => line.trimStart().startsWith(prefix));
-    if (value === '') {
+    const isRaw = typeof value === 'object';
+    const rawValue = isRaw ? value.raw : value;
+    if (rawValue === '') {
       if (existingIndex !== -1) lines.splice(existingIndex, 1);
       continue;
     }
-    const formatted = `${prefix} \`${value}\``;
+    const formatted = isRaw ? `${prefix} ${rawValue}` : `${prefix} \`${rawValue}\``;
     if (existingIndex !== -1) {
       const existing = lines[existingIndex];
       if (existing !== undefined) lines[existingIndex] = formatted;
@@ -244,12 +252,10 @@ export function updateTicketEditableFields(
     }
   }
   applyUpsertFields(lines, {
-    Scope: patch.scope !== undefined ? patch.scope.join(', ') : undefined,
+    Scope: patch.scope !== undefined ? { raw: formatCodeList(patch.scope) } : undefined,
     'Blocked by':
       patch.blockedBy !== undefined
-        ? patch.blockedBy.length > 0
-          ? patch.blockedBy.join(', ')
-          : 'none'
+        ? { raw: patch.blockedBy.length > 0 ? formatCodeList(patch.blockedBy) : 'none' }
         : undefined,
     Model: patch.model !== undefined ? patch.model.trim() : undefined,
   });
