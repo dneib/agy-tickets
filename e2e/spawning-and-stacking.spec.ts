@@ -118,6 +118,9 @@ test('total quota exhaustion offers UI retry button and recovers when quota clea
     await expect(toast).toContainText('Spawn failed:');
     const retryBtn = toast.locator('button', { hasText: /Retry / });
     await expect(retryBtn).toBeVisible();
+    await expect(
+      page.locator('[data-status-col="todo"] [data-ticket-id="quota-T01-retry"]'),
+    ).toBeVisible();
     await page.click('#drawer-close');
 
     // Clicking the toast retry button succeeds now that quota errors are drained

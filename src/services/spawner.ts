@@ -39,6 +39,7 @@ export async function spawnTicketAgent(options: {
   stackedOn?: string;
   category?: string;
   logger?: Logger;
+  knownInProgress?: Set<string>;
 }): Promise<SpawnResult> {
   const { config, store, ticketId, dashboardUrl, modelOverride, logger } = options;
   const resultMetadata = {
@@ -73,10 +74,24 @@ export async function spawnTicketAgent(options: {
         'Antigravity ConversationService env (ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN) is not set',
     };
   }
-  if (ticket.status !== 'in-progress') {
+  const previousStatus = ticket.status;
+  const rollbackStatus = (): void => {
+    if (previousStatus !== 'in-progress') {
+      store.move(ticket.id, previousStatus, false);
+      options.knownInProgress?.delete(ticket.id);
+    }
+  };
+  options.knownInProgress?.add(ticket.id);
+  if (previousStatus !== 'in-progress') {
     store.move(ticket.id, 'in-progress', false);
   }
-  const wt = await ensureTicketWorktree(config, ticket.id, { baseRef: options.baseRef });
+  let wt: Awaited<ReturnType<typeof ensureTicketWorktree>>;
+  try {
+    wt = await ensureTicketWorktree(config, ticket.id, { baseRef: options.baseRef });
+  } catch (err) {
+    rollbackStatus();
+    throw err;
+  }
   logger?.log('worktree.ready', {
     ticket: ticket.id,
     branch: wt.branch,
@@ -112,6 +127,7 @@ export async function spawnTicketAgent(options: {
   }
 
   if (!created.ok) {
+    rollbackStatus();
     logger?.log('agent.spawn.error', { ticket: ticket.id, error: created.error });
     const fallbackSuggested = candidates.find((m) => m !== usedModel);
     return {
@@ -171,6 +187,7 @@ export async function spawnReadyWave(options: {
   dashboardUrl?: string;
   antigravity: AntigravityConfig | null;
   logger?: Logger;
+  knownInProgress?: Set<string>;
 }): Promise<SpawnResult[]> {
   const { config, store, inFlightSpawns, maxConcurrency, ids, dashboardUrl, antigravity, logger } =
     options;
@@ -195,6 +212,7 @@ export async function spawnReadyWave(options: {
         dashboardUrl,
         antigravity,
         logger,
+        knownInProgress: options.knownInProgress,
       });
       spawned.push(result);
       if (result.ok) chosenScopes.push(candidate.scope);
@@ -231,6 +249,7 @@ export async function spawnStackedTickets(options: {
   dashboardUrl?: string;
   antigravity: AntigravityConfig | null;
   logger?: Logger;
+  knownInProgress?: Set<string>;
 }): Promise<SpawnResult[]> {
   const {
     config,
@@ -285,16 +304,17 @@ export async function spawnStackedTickets(options: {
     );
   }
   const active = tickets.filter((t) => t.status === 'in-progress');
-  const slots = Math.max(1, maxConcurrency - active.length);
-  const groupKey = ordered[0] ? stackGroupKey(ordered[0]) : '';
+  const slots = Math.max(0, maxConcurrency - active.length);
+  const eligible = ordered.filter((c) => !c.blocked && !inFlightSpawns.has(c.id));
+  const groupKey = eligible[0] ? stackGroupKey(eligible[0]) : '';
   const activeParent = active
     .filter((t) => t.branch && groupKey && stackGroupKey(t) === groupKey)
     .sort((a, b) => sliceNumber(b) - sliceNumber(a) || b.id.localeCompare(a.id))[0];
   let prevBranch = activeParent?.branch;
   const spawned: SpawnResult[] = [];
-  for (const candidate of ordered) {
+  for (const candidate of eligible) {
     if (spawned.length >= slots) break;
-    if (candidate.blocked || inFlightSpawns.has(candidate.id)) continue;
+    if (inFlightSpawns.has(candidate.id)) continue;
     inFlightSpawns.add(candidate.id);
     try {
       const result = await spawnTicketAgent({
@@ -307,6 +327,7 @@ export async function spawnStackedTickets(options: {
         stackedOn: prevBranch,
         category,
         logger,
+        knownInProgress: options.knownInProgress,
       });
       spawned.push(result);
       if (result.ok && result.branch) prevBranch = result.branch;

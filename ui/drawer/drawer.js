@@ -11,15 +11,41 @@ export function renderDrawer({
     actions,
 }) {
     if (!latest || !selectedTicketId) {
+        delete bodyEl.dataset.ticketId;
         backdropEl.classList.remove('open');
         return;
     }
     const ticket = latest.tickets.find((t) => t.id === selectedTicketId);
     if (!ticket) {
         actions.clearSelected();
+        delete bodyEl.dataset.ticketId;
         backdropEl.classList.remove('open');
         return;
     }
+    const sameTicket = bodyEl.dataset.ticketId === ticket.id;
+    const prevFocus = document.activeElement;
+    const prevFocusId =
+        sameTicket && prevFocus && bodyEl.contains(prevFocus) && prevFocus.id
+            ? prevFocus.id
+            : null;
+    const prevSelection =
+        prevFocusId &&
+        typeof prevFocus.selectionStart === 'number' &&
+        typeof prevFocus.selectionEnd === 'number'
+            ? { start: prevFocus.selectionStart, end: prevFocus.selectionEnd }
+            : null;
+    const prevFollowupValue = sameTicket
+        ? (bodyEl.querySelector('#followup-input')?.value ?? '')
+        : '';
+    const prevEditValues =
+        sameTicket && editingTicketId === ticket.id
+            ? {
+                  title: bodyEl.querySelector('#edit-title')?.value,
+                  scope: bodyEl.querySelector('#edit-scope')?.value,
+                  blocked: bodyEl.querySelector('#edit-blocked')?.value,
+                  criteria: bodyEl.querySelector('#edit-criteria')?.value,
+              }
+            : null;
     backdropEl.classList.add('open');
     keyEl.innerHTML =
         statusIcon(ticket.status, ticket.blocked) +
@@ -209,6 +235,38 @@ export function renderDrawer({
         acItems +
         '</div>' +
         specSection;
+    bodyEl.dataset.ticketId = ticket.id;
+    if (prevFollowupValue) {
+        const nextFollowup = document.getElementById('followup-input');
+        if (nextFollowup) nextFollowup.value = prevFollowupValue;
+    }
+    if (prevEditValues) {
+        const nextTitle = document.getElementById('edit-title');
+        const nextScope = document.getElementById('edit-scope');
+        const nextBlocked = document.getElementById('edit-blocked');
+        const nextCriteria = document.getElementById('edit-criteria');
+        if (nextTitle && typeof prevEditValues.title === 'string') {
+            nextTitle.value = prevEditValues.title;
+        }
+        if (nextScope && typeof prevEditValues.scope === 'string') {
+            nextScope.value = prevEditValues.scope;
+        }
+        if (nextBlocked && typeof prevEditValues.blocked === 'string') {
+            nextBlocked.value = prevEditValues.blocked;
+        }
+        if (nextCriteria && typeof prevEditValues.criteria === 'string') {
+            nextCriteria.value = prevEditValues.criteria;
+        }
+    }
+    if (prevFocusId) {
+        const nextFocus = document.getElementById(prevFocusId);
+        if (nextFocus) {
+            nextFocus.focus();
+            if (prevSelection && typeof nextFocus.setSelectionRange === 'function') {
+                nextFocus.setSelectionRange(prevSelection.start, prevSelection.end);
+            }
+        }
+    }
     document.getElementById('drawer-spawn-btn')?.addEventListener('click', () => {
         void actions.spawnAgent(ticket.id);
     });
