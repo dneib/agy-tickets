@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createConversation } from '../antigravity.ts';
+import { createConversation, pinConversation } from '../antigravity.ts';
 import type { TicketClient } from '../client.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { createLogger } from '../logger.ts';
@@ -108,6 +108,7 @@ export async function runReviewSpec(args: CliArgs, config: ProjectConfig): Promi
     process.exitCode = 1;
     return;
   }
+  await pinConversation(agConfig, created.conversationId, true);
   if (args.json) {
     console.log(
       JSON.stringify({ conversationId: created.conversationId, specPath, reviewPath }, null, 2),
@@ -134,8 +135,9 @@ export async function runPrune(args: CliArgs, client: TicketClient): Promise<voi
     console.log(
       `Pruned ${pruned.length} completed ticket(s): ${pruned.length ? pruned.join(', ') : 'none'}`,
     );
+    const activeTotal = snapshot.counts.todo + snapshot.counts.inProgress + snapshot.counts.done;
     console.log(
-      `Remaining (${snapshot.counts.done}/${snapshot.total} done, ${snapshot.counts.backlog} backlog, ${snapshot.counts.ready} ready, ${snapshot.counts.blocked} blocked, ${snapshot.counts.inProgress} in-progress)`,
+      `Remaining (${snapshot.counts.done}/${activeTotal} done, ${snapshot.counts.backlog} backlog, ${snapshot.counts.ready} ready, ${snapshot.counts.blocked} blocked, ${snapshot.counts.inProgress} in-progress)`,
     );
   }
 }

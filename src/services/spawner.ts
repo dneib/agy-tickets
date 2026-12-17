@@ -5,7 +5,13 @@ import { scopesOverlap } from '../markdown.ts';
 import { appendMetric } from '../metrics.ts';
 import { buildTicketPrompt } from '../prompt.ts';
 import type { TicketStore } from '../store.ts';
-import type { AntigravityConfig, ProjectConfig, SpawnResult, TicketSummary } from '../types.ts';
+import type {
+  AntigravityConfig,
+  ProjectConfig,
+  SpawnResult,
+  TicketSummary,
+  WaveSkip,
+} from '../types.ts';
 import { ensureTicketWorktree } from '../worktree.ts';
 
 function selectOrderedTickets(
@@ -50,7 +56,14 @@ export async function spawnTicketAgent(options: {
   if (!ticket) {
     return { ok: false, ticketId, error: 'Ticket not found' };
   }
+  const agConfig =
+    options.antigravity === undefined
+      ? resolveAntigravityConfig(undefined, config.model)
+      : options.antigravity;
   if (ticket.conversationId) {
+    if (agConfig) {
+      await pinConversation(agConfig, ticket.conversationId, true);
+    }
     return {
       ok: true,
       ticketId: ticket.id,
@@ -62,10 +75,6 @@ export async function spawnTicketAgent(options: {
       ...resultMetadata,
     };
   }
-  const agConfig =
-    options.antigravity === undefined
-      ? resolveAntigravityConfig(undefined, config.model)
-      : options.antigravity;
   if (!agConfig) {
     return {
       ok: false,
@@ -190,21 +199,51 @@ export async function spawnReadyWave(options: {
   antigravity: AntigravityConfig | null;
   logger?: Logger;
   knownInProgress?: Set<string>;
-}): Promise<SpawnResult[]> {
+}): Promise<{ spawned: SpawnResult[]; skipped: WaveSkip[] }> {
   const { config, store, inFlightSpawns, maxConcurrency, ids, dashboardUrl, antigravity, logger } =
     options;
   const snapBefore = store.scan();
   const active = snapBefore.tickets.filter((t) => t.status === 'in-progress');
   const slots = Math.max(0, maxConcurrency - active.length);
-  const allReady = snapBefore.tickets.filter((t) => t.status === 'todo' && !t.blocked);
-  const ready = ids && ids.length > 0 ? selectOrderedTickets(allReady, ids) : allReady;
-  const chosenScopes = active.map((t) => t.scope);
+  const allTodo = snapBefore.tickets.filter((t) => t.status === 'todo');
+  const candidates = ids && ids.length > 0 ? selectOrderedTickets(allTodo, ids) : allTodo;
+  const chosen: Array<{ id: string; scope: string[] }> = active.map((t) => ({
+    id: t.id,
+    scope: t.scope,
+  }));
   const spawned: SpawnResult[] = [];
+  const skipped: WaveSkip[] = [];
 
-  for (const candidate of ready) {
-    if (spawned.length >= slots) break;
-    if (chosenScopes.some((scope) => scopesOverlap(candidate.scope, scope))) continue;
-    if (inFlightSpawns.has(candidate.id)) continue;
+  for (const candidate of candidates) {
+    if (candidate.blocked) {
+      skipped.push({
+        ticketId: candidate.id,
+        reason: 'blocked',
+        ...(candidate.blockedBy.length ? { detail: `blocked by ${candidate.blockedBy.join(', ')}` } : {}),
+      });
+      continue;
+    }
+    if (spawned.length >= slots) {
+      skipped.push({
+        ticketId: candidate.id,
+        reason: 'concurrency',
+        detail: `${active.length + spawned.length}/${maxConcurrency} slots busy`,
+      });
+      continue;
+    }
+    const conflicting = chosen.find((item) => scopesOverlap(candidate.scope, item.scope));
+    if (conflicting) {
+      skipped.push({
+        ticketId: candidate.id,
+        reason: 'conflict',
+        detail: `scope overlaps ${conflicting.id}`,
+      });
+      continue;
+    }
+    if (inFlightSpawns.has(candidate.id)) {
+      skipped.push({ ticketId: candidate.id, reason: 'in-flight' });
+      continue;
+    }
     inFlightSpawns.add(candidate.id);
     try {
       const result = await spawnTicketAgent({
@@ -217,12 +256,12 @@ export async function spawnReadyWave(options: {
         knownInProgress: options.knownInProgress,
       });
       spawned.push(result);
-      if (result.ok) chosenScopes.push(candidate.scope);
+      if (result.ok) chosen.push({ id: candidate.id, scope: candidate.scope });
     } finally {
       inFlightSpawns.delete(candidate.id);
     }
   }
-  return spawned;
+  return { spawned, skipped };
 }
 
 function stackGroupKey(ticket: TicketSummary): string {

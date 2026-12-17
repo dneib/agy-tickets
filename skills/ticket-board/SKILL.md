@@ -22,6 +22,10 @@ node tools/agy-tickets/src/cli.ts --doctor
 
 # Start with --auto-spawn (toggleable live in the UI)
 node tools/agy-tickets/src/cli.ts --auto-spawn
+
+# Stop or reload a running daemon cleanly
+node tools/agy-tickets/src/cli.ts --stop
+node tools/agy-tickets/src/cli.ts --restart --auto-spawn
 ```
 
 _(If the host repo defines a wrapper like `just tickets`, prefer `just tickets --status` / `just tickets --auto-spawn`.)_
@@ -29,6 +33,9 @@ _(If the host repo defines a wrapper like `just tickets`, prefer `just tickets -
 ## 2. Spawn & Review Commands
 
 ```bash
+# Move / promote a ticket between folders (backlog, todo, in-progress, done)
+node tools/agy-tickets/src/cli.ts --move <id> <backlog|todo|in-progress|done>
+
 # Read-only spec audit before slicing into tickets
 node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md
 

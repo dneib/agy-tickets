@@ -90,7 +90,7 @@ export async function pinConversation(
         headers: agHeaders(agConfig.csrfToken),
         body: JSON.stringify({
           conversationId,
-          annotations: { pinned },
+          annotations: pinned ? { pinned: true, archived: false } : { pinned: false },
         }),
         signal: AbortSignal.timeout(1500),
       },

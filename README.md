@@ -52,9 +52,10 @@ Place at the host repository root to customize paths, concurrency, fallback mode
 ## CLI Reference
 
 ```text
-agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor]
-            [--metrics] [--mcp] [--open]
+agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--stop] [--restart]
+            [--doctor] [--metrics] [--mcp] [--open]
             [--review-spec <path>]
+            [--move <id> <backlog|todo|in-progress|done>]
             [--wait | --wait-handoff [--timeout <s>]]
             [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
             [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]

@@ -64,14 +64,19 @@ void test('--review-spec fails cleanly when the spec file does not exist', async
 void test('--review-spec derives paths, builds a read-only prompt, and formats JSON/plain output', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-review-'));
   const requests: { body: Record<string, unknown>; url?: string }[] = [];
+  const pinRequests: { body: Record<string, unknown>; url?: string }[] = [];
   const mockAg = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      requests.push({
-        url: req.url,
-        body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
-      });
+      const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+        pinRequests.push({ url: req.url, body: parsed });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      requests.push({ url: req.url, body: parsed });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ conversation: { id: `conv-${requests.length}` } }));
     });
@@ -123,6 +128,11 @@ void test('--review-spec derives paths, builds a read-only prompt, and formats J
     });
 
     assert.equal(requests.length, 2);
+    assert.equal(pinRequests.length, 2);
+    assert.deepEqual(pinRequests[0]?.body, {
+      conversationId: 'conv-1',
+      annotations: { pinned: true, archived: false },
+    });
     const request = requests[0];
     assert.ok(request);
     assert.equal(request.url, '/product.v1.ConversationService/CreateConversation');
@@ -264,6 +274,42 @@ void test('--move moves a ticket between folders offline via local store fallbac
       ),
       true,
     );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+void test('--prune excludes backlog from active denominator and --stop handles stopped daemon', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-prune-stop-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'backlog'), { recursive: true });
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'todo'), { recursive: true });
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'in-progress'), { recursive: true });
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'done'), { recursive: true });
+    writeFileSync(
+      join(repoDir, 'docs', 'tickets', 'backlog', 'demo-T02-later.md'),
+      '# Demo — T02: Later\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** demo-T01-done\n',
+    );
+    writeFileSync(
+      join(repoDir, 'docs', 'tickets', 'done', 'demo-T01-done.md'),
+      '# Demo — T01: Done\n\n- **Spec:** `docs/specs/demo.md`\n- **Blocked by:** none\n',
+    );
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const { stdout: pruneOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--prune', '--port', '49992'],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.match(pruneOut, /Remaining \(1\/1 done, 1 backlog/);
+
+    const { stdout: stopOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--stop', '--json'],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.deepEqual(JSON.parse(stopOut), { stopped: false });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

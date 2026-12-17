@@ -161,11 +161,19 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
       assert.equal(waveRes.status, 200);
       const waveData = (await waveRes.json()) as DashboardSnapshot & {
         spawned: { ok: boolean; ticketId: string; model?: string }[];
+        skipped: { ticketId: string; reason: string; detail?: string }[];
       };
       assert.deepEqual(
         waveData.spawned.map((s) => s.ticketId),
         ['wave-T01-alpha', 'wave-T03-beta'],
       );
+      assert.deepEqual(waveData.skipped, [
+        {
+          ticketId: 'wave-T02-conflict',
+          reason: 'conflict',
+          detail: 'scope overlaps wave-T01-alpha',
+        },
+      ]);
       assert.deepEqual(spawnedModels, [
         'gemini-4-neon-high',
         'gemini-4-hydrogen-medium',

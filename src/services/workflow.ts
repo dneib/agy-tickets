@@ -1,4 +1,4 @@
-import { sendConversationMessage } from '../antigravity.ts';
+import { pinConversation, sendConversationMessage } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { ServiceError } from '../errors.ts';
 import type { HandoffBus } from '../http/handoff-bus.ts';
@@ -15,6 +15,7 @@ import {
   type SpawnResult,
   type TicketStatus,
   type TicketSummary,
+  type WaveSkip,
   type WorktreeReview,
 } from '../types.ts';
 import type { AgentTracker } from './agent-tracker.ts';
@@ -264,14 +265,14 @@ export class WorkflowService {
 
   async spawnWave(
     options?: number | { maxConcurrency?: number; ids?: string[] },
-  ): Promise<DashboardSnapshot & { spawned: SpawnResult[] }> {
+  ): Promise<DashboardSnapshot & { spawned: SpawnResult[]; skipped: WaveSkip[] }> {
     const requestedMax = typeof options === 'number' ? options : options?.maxConcurrency;
     const ids = typeof options === 'object' ? options?.ids : undefined;
     const limit =
       typeof requestedMax === 'number' && requestedMax > 0
         ? requestedMax
         : this.config.maxConcurrency;
-    const spawned = await spawnReadyWave({
+    const { spawned, skipped } = await spawnReadyWave({
       config: this.config,
       store: this.store,
       inFlightSpawns: this.inFlightSpawns,
@@ -284,7 +285,7 @@ export class WorkflowService {
     });
     const snapshot = await this.buildSnapshot(true);
     void this.broadcast();
-    return { ...snapshot, spawned };
+    return { ...snapshot, spawned, skipped };
   }
 
   async spawnStacked(
@@ -380,6 +381,7 @@ export class WorkflowService {
     if (!sent.ok) {
       throw new ServiceError(502, sent.error);
     }
+    await pinConversation(ag, ticket.conversationId, true);
     this.logger.log('agent.followup', { ticket: id, conversation: ticket.conversationId });
     return { ok: true, conversationId: ticket.conversationId };
   }

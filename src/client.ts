@@ -17,6 +17,7 @@ import type {
   SpawnResult,
   TicketStatus,
   TicketSummary,
+  WaveSkip,
   WorktreeReview,
 } from './types.ts';
 import { inspectTicketWorktree } from './worktree.ts';
@@ -40,7 +41,10 @@ export type TicketMergeResponse = DashboardSnapshot & {
   pruned?: string[];
 };
 export type TicketSpawnResponse = DashboardSnapshot & { spawn?: SpawnResult };
-export type TicketWaveResponse = DashboardSnapshot & { spawned?: SpawnResult[] };
+export type TicketWaveResponse = DashboardSnapshot & {
+  spawned?: SpawnResult[];
+  skipped?: WaveSkip[];
+};
 
 function isProcessAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;

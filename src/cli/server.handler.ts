@@ -1,16 +1,59 @@
 import { spawn } from 'node:child_process';
-import { readServerDiscovery } from '../client.ts';
+import { readServerDiscovery, removeServerDiscovery } from '../client.ts';
 import { createLogger } from '../logger.ts';
 import { startDashboardServer } from '../server.ts';
 import type { ProjectConfig } from '../types.ts';
 import type { CliArgs } from './args.ts';
 
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+export async function stopRunningServer(
+  ticketsRoot: string,
+  timeoutMs = 3000,
+): Promise<{ stopped: boolean; pid?: number; port?: number; url?: string }> {
+  const existing = readServerDiscovery(ticketsRoot);
+  if (!existing) return { stopped: false };
+  try {
+    process.kill(existing.pid, 'SIGTERM');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+      throw err;
+    }
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && isPidAlive(existing.pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  removeServerDiscovery(ticketsRoot, existing.pid);
+  return { stopped: true, pid: existing.pid, port: existing.port, url: existing.url };
+}
+
+export async function runStop(args: CliArgs, config: ProjectConfig): Promise<void> {
+  const result = await stopRunningServer(config.ticketsRoot);
+  if (args.json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (result.stopped) {
+    console.log(`STOPPED pid=${result.pid} port=${result.port}`);
+  } else {
+    console.log('NOT_RUNNING');
+  }
+}
+
 export async function runServer(args: CliArgs, config: ProjectConfig): Promise<void> {
-  if (!args.portExplicit) {
+  if (args.restart) {
+    await stopRunningServer(config.ticketsRoot);
+  } else if (!args.portExplicit) {
     const existing = readServerDiscovery(config.ticketsRoot);
     if (existing) {
       console.error(
-        `Server already running for ${config.projectName} at ${existing.url} (pid=${existing.pid}) — run with --status to inspect`,
+        `Server already running for ${config.projectName} at ${existing.url} (pid=${existing.pid}) — run with --status to inspect or --restart to reload`,
       );
       process.exitCode = 1;
       return;

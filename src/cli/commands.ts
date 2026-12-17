@@ -24,7 +24,7 @@ import {
   runStatus,
   runWaitHandoff,
 } from './remote.handler.ts';
-import { runServer } from './server.handler.ts';
+import { runServer, runStop } from './server.handler.ts';
 
 type CommandHandler = (
   args: CliArgs,
@@ -34,6 +34,7 @@ type CommandHandler = (
 
 const COMMANDS: Array<[match: (args: CliArgs) => boolean, run: CommandHandler]> = [
   [(a) => a.status, (a, _config, client) => runStatus(a, client)],
+  [(a) => a.stop, (a, config) => runStop(a, config)],
   [(a) => Boolean(a.handoffId), (a, _config, client) => runHandoff(a, client)],
   [(a) => Boolean(a.finalizeId), (a, _config, client) => runFinalize(a, client)],
   [(a) => Boolean(a.abortId), (a, _config, client) => runAbort(a, client)],

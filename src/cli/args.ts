@@ -13,6 +13,8 @@ export interface CliArgs {
   once: boolean;
   prune: boolean;
   status: boolean;
+  stop: boolean;
+  restart: boolean;
   waitClaim: boolean;
   waitHandoff: boolean;
   autoSpawn: boolean;
@@ -51,7 +53,7 @@ export interface CliArgs {
 }
 
 export const CLI_USAGE =
-  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--move <id> <backlog|todo|in-progress|done>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
+  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--stop] [--restart] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--move <id> <backlog|todo|in-progress|done>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
 
 /** Parses CLI flags from process.argv.slice(2). */
 export function parseCliArgs(argv: string[]): CliArgs {
@@ -61,6 +63,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
     once: false,
     prune: false,
     status: false,
+    stop: false,
+    restart: false,
     waitClaim: false,
     waitHandoff: false,
     autoSpawn: false,
@@ -114,6 +118,12 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--status':
         args.status = true;
+        break;
+      case '--stop':
+        args.stop = true;
+        break;
+      case '--restart':
+        args.restart = true;
         break;
       case '--wait-claim':
         args.waitClaim = true;

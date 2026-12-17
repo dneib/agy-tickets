@@ -9,9 +9,12 @@
   `node tools/agy-tickets/src/cli.ts --doctor --json`
 - Start with worktree auto-spawning enabled:
   `node tools/agy-tickets/src/cli.ts --auto-spawn` (or `just tickets --auto-spawn`)
+- Stop or reload a running daemon cleanly:
+  `node tools/agy-tickets/src/cli.ts --stop` / `node tools/agy-tickets/src/cli.ts --restart --auto-spawn`
 
 ## Orchestration Commands
 
+- **Move / promote ticket:** `node tools/agy-tickets/src/cli.ts --move <id> <backlog|todo|in-progress|done>`
 - **Spec audit (read-only):** `node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md`
 - **Parallel non-conflicting wave:** `node tools/agy-tickets/src/cli.ts --spawn-wave [--max-concurrency <n>] [--ids a,b,c]`
 - **Sequential stacked branches:** `node tools/agy-tickets/src/cli.ts --spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]`

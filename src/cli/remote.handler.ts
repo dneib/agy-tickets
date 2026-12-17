@@ -120,10 +120,17 @@ export async function runSpawnStacked(args: ParsedCliArgs, client: TicketClient)
 
 export async function runSpawnWave(args: ParsedCliArgs, client: TicketClient): Promise<void> {
   const data = await client.spawnWave(args.maxConcurrency, args.ids);
+  const spawned = data.spawned ?? [];
+  const skipped = data.skipped ?? [];
   if (args.json) {
-    console.log(JSON.stringify(data.spawned ?? [], null, 2));
+    console.log(JSON.stringify({ spawned, skipped }, null, 2));
   } else {
-    const okCount = (data.spawned ?? []).filter((s) => s.ok).length;
-    console.log(`SPAWN_WAVE spawned=${okCount}`);
+    const okCount = spawned.filter((s) => s.ok).length;
+    console.log(`SPAWN_WAVE spawned=${okCount} skipped=${skipped.length}`);
+    for (const item of skipped) {
+      console.log(
+        `- skipped ${item.ticketId} (${item.reason}${item.detail ? `: ${item.detail}` : ''})`,
+      );
+    }
   }
 }

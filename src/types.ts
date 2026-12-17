@@ -118,6 +118,12 @@ export interface SpawnResult {
   error?: string;
 }
 
+export interface WaveSkip {
+  ticketId: string;
+  reason: 'concurrency' | 'conflict' | 'in-flight' | 'blocked';
+  detail?: string;
+}
+
 export interface WorktreeReview {
   ticketId: string;
   branch: string;
