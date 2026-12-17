@@ -77,6 +77,30 @@ export async function getConversationRunState(
   return (await getConversationInfo(agConfig, conversationId)).state;
 }
 
+export async function pinConversation(
+  agConfig: AntigravityConfig,
+  conversationId: string,
+  pinned = true,
+): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `http://${agConfig.lsAddress}/product.v1.ConversationService/UpdateConversation`,
+      {
+        method: 'POST',
+        headers: agHeaders(agConfig.csrfToken),
+        body: JSON.stringify({
+          conversationId,
+          annotations: { pinned },
+        }),
+        signal: AbortSignal.timeout(1500),
+      },
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function archiveConversation(
   agConfig: AntigravityConfig,
   conversationId: string,
@@ -89,7 +113,7 @@ export async function archiveConversation(
         headers: agHeaders(agConfig.csrfToken),
         body: JSON.stringify({
           conversationId,
-          annotations: { archived: true },
+          annotations: { archived: true, pinned: false },
         }),
         signal: AbortSignal.timeout(1500),
       },

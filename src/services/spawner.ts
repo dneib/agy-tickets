@@ -1,4 +1,4 @@
-import { createConversation, isQuotaError } from '../antigravity.ts';
+import { createConversation, isQuotaError, pinConversation } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import type { Logger } from '../logger.ts';
 import { scopesOverlap } from '../markdown.ts';
@@ -141,6 +141,8 @@ export async function spawnTicketAgent(options: {
       ...resultMetadata,
     };
   }
+
+  await pinConversation(agConfig, created.conversationId, true);
 
   const spawnedAt = new Date().toISOString();
   const spawnerId = process.env['ANTIGRAVITY_CONVERSATION_ID'] ?? '';

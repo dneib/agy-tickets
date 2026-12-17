@@ -196,6 +196,12 @@ void test('server serves static UI, live logs, worktree protection, offline isol
       assert.match(prompt ?? '', /Work exclusively inside git worktree/);
       assert.ok(prompt?.includes(join(worktreesDir, 'feat-T01-test')));
       assert.ok(prompt?.includes('ticket/feat-T01-test'));
+      const pinCall = agCalls.find(
+        (call) =>
+          call.path.endsWith('/UpdateConversation') &&
+          (call.body['annotations'] as { pinned?: boolean } | undefined)?.pinned === true,
+      );
+      assert.ok(pinCall, 'expected spawned worker conversation to be pinned');
 
       // Moving worktree-backed ticket to done while agent is running warns and keeps it in done/
       const earlyDoneRes = await fetch(`${handle.url}/api/move`, {
@@ -237,7 +243,14 @@ void test('server serves static UI, live logs, worktree protection, offline isol
       assert.equal(finRes.status, 200);
       assert.equal(existsSync(join(ticketsRoot, 'done', 'feat-T01-test.md')), false);
       assert.equal(
-        agCalls.some((c) => c.path.endsWith('/UpdateConversation')),
+        agCalls.some(
+          (c) =>
+            c.path.endsWith('/UpdateConversation') &&
+            (c.body['annotations'] as { archived?: boolean; pinned?: boolean } | undefined)
+              ?.archived === true &&
+            (c.body['annotations'] as { archived?: boolean; pinned?: boolean } | undefined)
+              ?.pinned === false,
+        ),
         true,
       );
 
