@@ -19,7 +19,7 @@ test('caller-ordered ids, active-parent continuation, blocked skipping, concurre
     ws.writeTicket(
       'todo',
       'stack-T01-schema',
-      '# Stack — T01: Schema\n\n- **Spec:** `docs/specs/stack.md`\n- **Blocked by:** none\n- **Scope:** `src/stack`\n',
+      '# Stack — T01: Schema\n\n- **Spec:** `docs/specs/stack.md`\n- **Blocked by:** none\n- **Scope:** `src/stack/schema.ts`\n',
     );
     ws.writeTicket(
       'todo',
@@ -77,9 +77,9 @@ test('caller-ordered ids, active-parent continuation, blocked skipping, concurre
       skipped: { ticketId: string; reason: string }[];
     };
     expect(waveData.spawned.map((s) => s.ticketId)).toEqual(['stack-T03-shared', 'stack-T02-api']);
-    expect(waveData.skipped.some((s) => s.ticketId === 'stack-T04-blocked' && s.reason === 'blocked')).toBe(
-      true,
-    );
+    expect(
+      waveData.skipped.some((s) => s.ticketId === 'stack-T04-blocked' && s.reason === 'blocked'),
+    ).toBe(true);
 
     // Blocked T04 remained in Todo
     await expect(

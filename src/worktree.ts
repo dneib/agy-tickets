@@ -90,11 +90,10 @@ function isSlotPath(worktreePath: string): boolean {
   return SLOT_NAME_RE.test(basename(worktreePath));
 }
 
-async function releaseSlot(repoRoot: string, slotPath: string, baseBranch: string): Promise<void> {
+async function releaseSlot(slotPath: string, baseBranch: string): Promise<void> {
   await runGit(slotPath, ['reset', '--hard']);
   await runGit(slotPath, ['clean', '-fd']);
   await runGit(slotPath, ['checkout', '--detach', baseBranch]);
-  void repoRoot;
 }
 
 /** Returns the current base branch name of the host repository. */
@@ -351,7 +350,7 @@ export function mergeAndCleanupWorktree(
     const warnings: string[] = [];
     if (config.reuseWorktrees && isSlotPath(review.worktree)) {
       try {
-        await releaseSlot(config.repoRoot, review.worktree, review.baseBranch);
+        await releaseSlot(review.worktree, review.baseBranch);
       } catch (err) {
         warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
       }
@@ -396,7 +395,7 @@ export function cleanupTicketWorktree(
     if (existsSync(worktreePath)) {
       if (config.reuseWorktrees && isSlotPath(worktreePath)) {
         try {
-          await releaseSlot(config.repoRoot, worktreePath, baseBranch);
+          await releaseSlot(worktreePath, baseBranch);
           removedWorktree = true;
         } catch (err) {
           warnings.push(`slot release: ${formatExecError(err, 'failed')}`);

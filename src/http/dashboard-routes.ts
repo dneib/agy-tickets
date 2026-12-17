@@ -111,12 +111,7 @@ export function createDashboardRoutes({
       (req, res, url) => {
         const sinceRaw = url.searchParams.get('since');
         const sinceSeq = sinceRaw ? Number(sinceRaw) : undefined;
-        handoffBus.handleWait(
-          req,
-          res,
-          Number(url.searchParams.get('timeout') ?? '0'),
-          sinceSeq,
-        );
+        handoffBus.handleWait(req, res, Number(url.searchParams.get('timeout') ?? '0'), sinceSeq);
       },
     ],
     [

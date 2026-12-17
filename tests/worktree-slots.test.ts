@@ -56,8 +56,8 @@ function createTempRepo(): { root: string; config: ProjectConfig; cleanup: () =>
   };
 }
 
-describe('reusable worktree slots (reuseWorktrees: true)', () => {
-  it('preserves gitignored caches across merge, abort, and stacked spawns', async () => {
+void describe('reusable worktree slots (reuseWorktrees: true)', () => {
+  void it('preserves gitignored caches across merge, abort, and stacked spawns', async () => {
     const { config, cleanup } = createTempRepo();
     try {
       // 1. First ticket creates slot-1

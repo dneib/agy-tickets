@@ -541,3 +541,163 @@ void test('server serves static UI, live logs, worktree protection, offline isol
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+void test('HandoffBus broadcasts to all waiters with seq cursor, and merge supports refill + archiveOnMerge=false', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-srv-bus-'));
+  let convSeq = 0;
+  const updateCalls: Record<string, unknown>[] = [];
+  const mockAg = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if ((req.url ?? '').endsWith('/CreateConversation')) {
+        res.end(JSON.stringify({ conversation: { id: `conv-${++convSeq}` } }));
+      } else if ((req.url ?? '').endsWith('/UpdateConversation')) {
+        updateCalls.push(body);
+        res.end(JSON.stringify({ id: body['conversationId'] }));
+      } else {
+        res.end(JSON.stringify({ state: { runState: 'RUN_STATE_RUNNING' } }));
+      }
+    });
+  });
+  await new Promise<void>((resolvePromise) =>
+    mockAg.listen(0, '127.0.0.1', () => resolvePromise()),
+  );
+
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    const ticketsRoot = join(repoDir, 'docs', 'tickets');
+    for (const dir of ['backlog', 'todo', 'in-progress', 'done']) {
+      mkdirSync(join(ticketsRoot, dir), { recursive: true });
+    }
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Bus\n');
+    writeFileSync(
+      join(repoDir, 'agy-tickets.json'),
+      JSON.stringify({ archiveOnMerge: false, autoRefill: false }),
+    );
+    execFileSync('git', ['add', 'README.md', 'agy-tickets.json'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'bus-T01-first.md'),
+      '# Bus — T01: First\n\n- **Spec:** `docs/specs/bus.md`\n- **Blocked by:** none\n- **Scope:** `a.txt`\n',
+    );
+    writeFileSync(
+      join(ticketsRoot, 'todo', 'bus-T02-next.md'),
+      '# Bus — T02: Next\n\n- **Spec:** `docs/specs/bus.md`\n- **Blocked by:** `bus-T01-first`\n- **Scope:** `b.txt`\n',
+    );
+
+    const addr = mockAg.address();
+    assert.ok(addr && typeof addr === 'object');
+    const handle = await startDashboardServer({
+      ticketsRoot,
+      repoRoot: repoDir,
+      worktreeRoot: worktreesDir,
+      port: 0,
+      autoSpawn: false,
+      antigravity: {
+        lsAddress: `127.0.0.1:${addr.port}`,
+        csrfToken: 'tok',
+        projectId: 'proj',
+      },
+    });
+    try {
+      const spawnRes = await fetch(`${handle.url}/api/spawn`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'bus-T01-first' }),
+      });
+      assert.equal(spawnRes.status, 200);
+
+      // Commit work inside worktree so merge succeeds
+      const wtPath = join(worktreesDir, 'bus-T01-first');
+      writeFileSync(join(wtPath, 'a.txt'), 'done\n');
+      execFileSync('git', ['add', 'a.txt'], { cwd: wtPath, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'feat: add a'], { cwd: wtPath, stdio: 'ignore' });
+
+      // 1. Two concurrent waiters both receive the same handoff broadcast with matching seq
+      const w1 = fetch(`${handle.url}/api/wait-handoff?timeout=2`);
+      const w2 = fetch(`${handle.url}/api/wait-handoff?timeout=2`);
+      await new Promise((r) => setTimeout(r, 40));
+      const hoRes = await fetch(`${handle.url}/api/handoff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'bus-T01-first', commit: 'HEAD', summary: 'Ready' }),
+      });
+      assert.equal(hoRes.status, 200);
+      const [ev1, ev2] = (await Promise.all([(await w1).json(), (await w2).json()])) as [
+        HandoffEvent,
+        HandoffEvent,
+      ];
+      assert.equal(ev1.ticketId, 'bus-T01-first');
+      assert.equal(ev2.ticketId, 'bus-T01-first');
+      assert.ok(typeof ev1.seq === 'number' && ev1.seq > 0);
+      assert.equal(ev1.seq, ev2.seq);
+
+      // Polling with ?since=<seq> ignores already-seen events
+      const afterCursor = await fetch(
+        `${handle.url}/api/wait-handoff?timeout=0.05&since=${ev1.seq}`,
+      );
+      assert.equal(afterCursor.status, 204);
+
+      // 2. Merge with refill=true wakes a live waiter with reason=merged, unpins without archiving, and spawns T02
+      const mergeWaiter = fetch(`${handle.url}/api/wait-handoff?timeout=2`);
+      await new Promise((r) => setTimeout(r, 40));
+      const mergeRes = await fetch(`${handle.url}/api/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'bus-T01-first', refill: true }),
+      });
+      assert.equal(mergeRes.status, 200);
+      const mergeJson = (await mergeRes.json()) as {
+        merged: { ok: boolean; commit?: string };
+        refilled?: { ticketId: string }[];
+      };
+      assert.equal(mergeJson.merged.ok, true);
+      assert.deepEqual(
+        mergeJson.refilled?.map((r) => r.ticketId),
+        ['bus-T02-next'],
+      );
+
+      const mergedEvent = (await (await mergeWaiter).json()) as HandoffEvent;
+      assert.equal(mergedEvent.ticketId, 'bus-T01-first');
+      assert.equal(mergedEvent.reason, 'merged');
+
+      // Notify-only merged event did NOT pollute offline queue for subsequent waiters
+      const postMergeWait = await fetch(`${handle.url}/api/wait-handoff?timeout=0.05`);
+      assert.equal(postMergeWait.status, 204);
+
+      // archiveOnMerge: false -> unpinned (pinned: false), never archived (archived: true)
+      const conv1Updates = updateCalls.filter((u) => u['conversationId'] === 'conv-1');
+      assert.equal(
+        conv1Updates.some(
+          (u) => (u['annotations'] as Record<string, unknown> | undefined)?.['archived'] === true,
+        ),
+        false,
+      );
+      assert.equal(
+        conv1Updates.some(
+          (u) => (u['annotations'] as Record<string, unknown> | undefined)?.['pinned'] === false,
+        ),
+        true,
+      );
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    await new Promise<void>((resolvePromise) => mockAg.close(() => resolvePromise()));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

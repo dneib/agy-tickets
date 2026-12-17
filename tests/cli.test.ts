@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -329,6 +337,76 @@ void test('--prune excludes backlog from active denominator and --stop handles s
     );
     assert.deepEqual(JSON.parse(stopOut), { stopped: false });
   } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+void test('--logs --tail, --review --diff, and --stop against a live daemon process', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-live-'));
+  let daemon: ReturnType<typeof spawn> | undefined;
+  try {
+    const repoDir = join(tmp, 'repo');
+    const worktreesDir = join(tmp, 'worktrees');
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'todo'), { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+    writeFileSync(join(repoDir, 'README.md'), '# Live\n');
+    writeFileSync(join(repoDir, 'agy-tickets.json'), JSON.stringify({ worktreesDir }));
+    execFileSync('git', ['add', 'README.md', 'agy-tickets.json'], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const wtPath = join(worktreesDir, 'demo-T01-diff');
+    execFileSync('git', ['worktree', 'add', '-b', 'ticket/demo-T01-diff', wtPath], {
+      cwd: repoDir,
+      stdio: 'ignore',
+    });
+    writeFileSync(join(wtPath, 'hello.txt'), 'hello diff world\n');
+    execFileSync('git', ['add', 'hello.txt'], { cwd: wtPath, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'feat: add hello file'], { cwd: wtPath, stdio: 'ignore' });
+
+    const { stdout: reviewDiffOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--review', 'demo-T01-diff', '--diff'],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.match(reviewDiffOut, /feat: add hello file/);
+    assert.match(reviewDiffOut, /\+hello diff world/);
+
+    const port = 49993;
+    daemon = spawn('node', [join(repoCwd, 'src', 'cli.ts'), '--port', String(port)], {
+      cwd: repoDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const serverFile = join(repoDir, 'docs', 'tickets', '.agy-tickets-server.json');
+    for (let i = 0; i < 40 && !existsSync(serverFile); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(existsSync(serverFile), true);
+
+    const { stdout: logsOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--logs', '--tail', '2', '--port', String(port)],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.match(logsOut, /server\.start/);
+
+    const { stdout: stopOut } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--stop', '--port', String(port)],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.match(stopOut, new RegExp(`STOPPED pid=${daemon.pid} port=${port}`));
+    assert.equal(existsSync(serverFile), false);
+    daemon = undefined;
+  } finally {
+    if (daemon && !daemon.killed) daemon.kill('SIGKILL');
     rmSync(tmp, { recursive: true, force: true });
   }
 });

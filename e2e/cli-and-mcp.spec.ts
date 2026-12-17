@@ -235,20 +235,22 @@ test('stdio MCP server and HTTP security guards handle category stacking, errors
         mcpProc?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
       });
 
-    // MCP spawn_stacked by category sorts T01 -> T02 deterministically and stacks branches
-    const stackReply = await rpc('tools/call', {
-      name: 'spawn_stacked',
-      arguments: { category: 'auth', maxConcurrency: 4 },
+    // MCP spawn_wave spawns non-conflicting tickets in deterministic order and reports skipped reasons
+    const waveReply = await rpc('tools/call', {
+      name: 'spawn_wave',
+      arguments: { maxConcurrency: 4 },
     });
-    const stackText =
-      (stackReply['result'] as { content: { text: string }[] }).content[0]?.text ?? '{}';
-    const stackParsed = JSON.parse(stackText) as { spawned: SpawnResult[] };
-    expect(stackParsed.spawned.map((s) => s.ticketId)).toEqual([
+    const waveText =
+      (waveReply['result'] as { content: { text: string }[] }).content[0]?.text ?? '{}';
+    const waveParsed = JSON.parse(waveText) as {
+      spawned: SpawnResult[];
+      skipped: { ticketId: string; reason: string }[];
+    };
+    expect(waveParsed.spawned.map((s) => s.ticketId)).toEqual([
       'auth-T01-tokens',
       'auth-T02-routes',
     ]);
-    expect(stackParsed.spawned[1]?.stackedOn).toBe('ticket/auth-T01-tokens');
-    ws.assertBranchAncestor('ticket/auth-T01-tokens', 'ticket/auth-T02-routes');
+    expect(waveParsed.skipped).toEqual([]);
 
     // MCP unknown tool returns isError: true
     const unknownReply = await rpc('tools/call', {

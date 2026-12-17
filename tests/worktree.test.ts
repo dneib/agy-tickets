@@ -64,6 +64,7 @@ void test('ensureTicketWorktree creates and idempotently reuses isolated ticket 
     assert.equal(dirtyHostRes.ok, false);
     if (!dirtyHostRes.ok) {
       assert.match(dirtyHostRes.error, /Base repository has uncommitted changes/);
+      assert.match(dirtyHostRes.error, /README\.md/);
     }
     assert.equal(existsSync(join(first.path, '.git')), true);
 

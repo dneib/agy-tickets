@@ -219,7 +219,9 @@ export async function spawnReadyWave(options: {
       skipped.push({
         ticketId: candidate.id,
         reason: 'blocked',
-        ...(candidate.blockedBy.length ? { detail: `blocked by ${candidate.blockedBy.join(', ')}` } : {}),
+        ...(candidate.blockedBy.length
+          ? { detail: `blocked by ${candidate.blockedBy.join(', ')}` }
+          : {}),
       });
       continue;
     }
