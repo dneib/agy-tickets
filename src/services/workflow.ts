@@ -306,11 +306,11 @@ export class WorkflowService {
     return this.lifecycleService.handoff(input);
   }
 
-  finalize(id: string, shouldArchive = true) {
+  finalize(id: string, shouldArchive?: boolean) {
     return this.lifecycleService.finalize(id, shouldArchive);
   }
 
-  abort(id: string, shouldArchive = true) {
+  abort(id: string, shouldArchive?: boolean) {
     return this.lifecycleService.abort(id, shouldArchive);
   }
 

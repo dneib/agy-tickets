@@ -13,8 +13,10 @@ export class HandoffBus {
 
   emit(evt: HandoffEvent, options: { notifyOnly?: boolean } = {}): HandoffEvent {
     const stamped: HandoffEvent = { ...evt, seq: this.nextSeq++ };
-    this.history.push(stamped);
-    if (this.history.length > MAX_QUEUE_SIZE) this.history.shift();
+    if (!options.notifyOnly) {
+      this.history.push(stamped);
+      if (this.history.length > MAX_QUEUE_SIZE) this.history.shift();
+    }
 
     if (this.waiters.size > 0) {
       const snapshot = [...this.waiters];
@@ -42,9 +44,11 @@ export class HandoffBus {
   }
 
   clearTicket(ticketId: string): void {
-    for (let i = this.queue.length - 1; i >= 0; i -= 1) {
-      if (this.queue[i]?.ticketId === ticketId) {
-        this.queue.splice(i, 1);
+    for (const list of [this.queue, this.history]) {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (list[i]?.ticketId === ticketId) {
+          list.splice(i, 1);
+        }
       }
     }
   }

@@ -12,12 +12,41 @@ import { computeDurationMs, requireTicket } from './workflow.util.ts';
 
 export class WorkflowLifecycleService {
   private readonly context: WorkflowContext;
+  private mergeChain: Promise<unknown> = Promise.resolve();
 
   constructor(context: WorkflowContext) {
     this.context = context;
   }
 
+  private async finishConversation(
+    conversationId: string | undefined,
+    shouldArchive: boolean,
+  ): Promise<void> {
+    const ag = this.context.currentAgConfig();
+    if (!conversationId || !ag) return;
+    if (shouldArchive) {
+      await archiveConversation(ag, conversationId);
+    } else {
+      await pinConversation(ag, conversationId, false);
+    }
+  }
+
   async merge(
+    id: string,
+    options?: boolean | { archive?: boolean; refill?: boolean },
+  ): Promise<
+    DashboardSnapshot & {
+      merged: { ok: true; commit: string; baseBranch: string; warning?: string };
+      pruned: string[];
+      refilled?: import('../types.ts').SpawnResult[];
+    }
+  > {
+    const run = this.mergeChain.then(() => this.executeMerge(id, options));
+    this.mergeChain = run.catch(() => {});
+    return run;
+  }
+
+  private async executeMerge(
     id: string,
     options?: boolean | { archive?: boolean; refill?: boolean },
   ): Promise<
@@ -46,14 +75,7 @@ export class WorkflowLifecycleService {
     if (!merged.ok) {
       throw new ServiceError(409, merged.error);
     }
-    const ag = this.context.currentAgConfig();
-    if (ticket.conversationId && ag) {
-      if (shouldArchive) {
-        await archiveConversation(ag, ticket.conversationId);
-      } else {
-        await pinConversation(ag, ticket.conversationId, false);
-      }
-    }
+    await this.finishConversation(ticket.conversationId, shouldArchive);
     this.context.store.updateTicketRuntime(ticket.id, {
       implementedIn: merged.commit,
       handoff: 'merged',
@@ -146,15 +168,10 @@ export class WorkflowLifecycleService {
     return { ...snapshot, handoff };
   }
 
-  async finalize(
-    id: string,
-    shouldArchive = true,
-  ): Promise<DashboardSnapshot & { pruned: string[] }> {
+  async finalize(id: string, archive?: boolean): Promise<DashboardSnapshot & { pruned: string[] }> {
+    const shouldArchive = archive ?? this.context.config.archiveOnMerge;
     const ticket = requireTicket(this.context.store, id);
-    const ag = this.context.currentAgConfig();
-    if (shouldArchive && ticket.conversationId && ag) {
-      await archiveConversation(ag, ticket.conversationId);
-    }
+    await this.finishConversation(ticket.conversationId, shouldArchive);
     this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged', staleAlertedAt: '' });
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
@@ -179,7 +196,7 @@ export class WorkflowLifecycleService {
 
   async abort(
     id: string,
-    shouldArchive = true,
+    archive?: boolean,
   ): Promise<
     DashboardSnapshot & {
       aborted: {
@@ -190,11 +207,9 @@ export class WorkflowLifecycleService {
       };
     }
   > {
+    const shouldArchive = archive ?? this.context.config.archiveOnMerge;
     const ticket = requireTicket(this.context.store, id);
-    const ag = this.context.currentAgConfig();
-    if (shouldArchive && ticket.conversationId && ag) {
-      await archiveConversation(ag, ticket.conversationId);
-    }
+    await this.finishConversation(ticket.conversationId, shouldArchive);
     const cleanup = await cleanupTicketWorktree(this.context.config, ticket.id);
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);

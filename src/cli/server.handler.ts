@@ -31,6 +31,22 @@ export async function stopRunningServer(
   while (Date.now() < deadline && isPidAlive(existing.pid)) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  if (isPidAlive(existing.pid)) {
+    try {
+      process.kill(existing.pid, 'SIGKILL');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+        throw err;
+      }
+    }
+    const killDeadline = Date.now() + 1000;
+    while (Date.now() < killDeadline && isPidAlive(existing.pid)) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  if (isPidAlive(existing.pid)) {
+    return { stopped: false, pid: existing.pid, port: existing.port, url: existing.url };
+  }
   removeServerDiscovery(ticketsRoot, existing.pid);
   return { stopped: true, pid: existing.pid, port: existing.port, url: existing.url };
 }

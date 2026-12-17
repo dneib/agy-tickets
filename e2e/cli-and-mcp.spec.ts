@@ -199,7 +199,7 @@ test('stdio MCP server and HTTP security guards handle category stacking, errors
     const traversal = await fetch(`${ws.dashboard.url}/api/spec?path=../package.json`);
     expect(traversal.status).toBe(404);
 
-    // 2. Seed two category-grouped tickets ("auth") for MCP spawn_stacked category test
+    // 2. Seed two non-conflicting tickets ("auth") for MCP spawn_wave test
     ws.writeTicket(
       'todo',
       'auth-T02-routes',

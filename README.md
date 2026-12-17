@@ -21,7 +21,7 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 ## Quickstart (Git Submodule)
 
 ```bash
-git submodule add [https://github.com/dneib/agy-tickets.git](https://github.com/dneib/agy-tickets.git) tools/agy-tickets
+git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
 node tools/agy-tickets/src/cli.ts --doctor
 ```

@@ -676,9 +676,13 @@ void test('HandoffBus broadcasts to all waiters with seq cursor, and merge suppo
       assert.equal(mergedEvent.ticketId, 'bus-T01-first');
       assert.equal(mergedEvent.reason, 'merged');
 
-      // Notify-only merged event did NOT pollute offline queue for subsequent waiters
+      // Notify-only merged event did NOT pollute offline queue or ?since=<seq> history
       const postMergeWait = await fetch(`${handle.url}/api/wait-handoff?timeout=0.05`);
       assert.equal(postMergeWait.status, 204);
+      const postMergeCursorWait = await fetch(
+        `${handle.url}/api/wait-handoff?timeout=0.05&since=${ev1.seq}`,
+      );
+      assert.equal(postMergeCursorWait.status, 204);
 
       // archiveOnMerge: false -> unpinned (pinned: false), never archived (archived: true)
       const conv1Updates = updateCalls.filter((u) => u['conversationId'] === 'conv-1');
@@ -694,6 +698,68 @@ void test('HandoffBus broadcasts to all waiters with seq cursor, and merge suppo
         ),
         true,
       );
+
+      // 3. Aborting bus-T02-next with archiveOnMerge=false unpins conv-2 without archiving
+      const abortRes = await fetch(`${handle.url}/api/abort`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'bus-T02-next' }),
+      });
+      assert.equal(abortRes.status, 200);
+      const conv2Updates = updateCalls.filter((u) => u['conversationId'] === 'conv-2');
+      assert.equal(
+        conv2Updates.some(
+          (u) => (u['annotations'] as Record<string, unknown> | undefined)?.['archived'] === true,
+        ),
+        false,
+      );
+      assert.equal(
+        conv2Updates.some(
+          (u) => (u['annotations'] as Record<string, unknown> | undefined)?.['pinned'] === false,
+        ),
+        true,
+      );
+
+      // 4. Concurrent merges serialize cleanly without git index.lock conflicts
+      writeFileSync(
+        join(ticketsRoot, 'todo', 'par-T01-one.md'),
+        '# Par — T01: One\n\n- **Spec:** none\n- **Blocked by:** none\n- **Scope:** `p1.txt`\n',
+      );
+      writeFileSync(
+        join(ticketsRoot, 'todo', 'par-T02-two.md'),
+        '# Par — T02: Two\n\n- **Spec:** none\n- **Blocked by:** none\n- **Scope:** `p2.txt`\n',
+      );
+      for (const [tid, file] of [
+        ['par-T01-one', 'p1.txt'],
+        ['par-T02-two', 'p2.txt'],
+      ] as const) {
+        const sr = await fetch(`${handle.url}/api/spawn`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: tid }),
+        });
+        assert.equal(sr.status, 200);
+        const pwt = join(worktreesDir, tid);
+        writeFileSync(join(pwt, file), `${tid}\n`);
+        execFileSync('git', ['add', file], { cwd: pwt, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', `feat: add ${file}`], { cwd: pwt, stdio: 'ignore' });
+      }
+      const [m1, m2] = await Promise.all([
+        fetch(`${handle.url}/api/merge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: 'par-T01-one' }),
+        }),
+        fetch(`${handle.url}/api/merge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: 'par-T02-two' }),
+        }),
+      ]);
+      assert.equal(m1.status, 200);
+      assert.equal(m2.status, 200);
+      assert.equal(existsSync(join(repoDir, 'p1.txt')), true);
+      assert.equal(existsSync(join(repoDir, 'p2.txt')), true);
     } finally {
       await handle.close();
     }

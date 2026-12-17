@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { initHostProject } from '../src/cli/init.ts';
+import { stopRunningServer } from '../src/cli/server.handler.ts';
 
 const execFileAsync = promisify(execFile);
 const repoCwd = resolve(import.meta.dirname, '..');
@@ -405,6 +406,25 @@ void test('--logs --tail, --review --diff, and --stop against a live daemon proc
     assert.match(stopOut, new RegExp(`STOPPED pid=${daemon.pid} port=${port}`));
     assert.equal(existsSync(serverFile), false);
     daemon = undefined;
+
+    // stopRunningServer falls back to SIGKILL if a stuck daemon ignores SIGTERM
+    const stuck = spawn(
+      'node',
+      ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"],
+      { stdio: 'ignore' },
+    );
+    try {
+      assert.ok(stuck.pid);
+      writeFileSync(
+        serverFile,
+        JSON.stringify({ pid: stuck.pid, port: 49994, url: 'http://127.0.0.1:49994' }),
+      );
+      const killResult = await stopRunningServer(join(repoDir, 'docs', 'tickets'), 150);
+      assert.equal(killResult.stopped, true);
+      assert.equal(existsSync(serverFile), false);
+    } finally {
+      if (!stuck.killed) stuck.kill('SIGKILL');
+    }
   } finally {
     if (daemon && !daemon.killed) daemon.kill('SIGKILL');
     rmSync(tmp, { recursive: true, force: true });

@@ -41,15 +41,12 @@ export async function spawnTicketAgent(options: {
   dashboardUrl?: string;
   antigravity?: AntigravityConfig | null;
   modelOverride?: string;
-  baseRef?: string;
-  stackedOn?: string;
   category?: string;
   logger?: Logger;
   knownInProgress?: Set<string>;
 }): Promise<SpawnResult> {
   const { config, store, ticketId, dashboardUrl, modelOverride, logger } = options;
   const resultMetadata = {
-    ...(options.stackedOn ? { stackedOn: options.stackedOn } : {}),
     ...(options.category ? { category: options.category } : {}),
   };
   const ticket = store.scan().tickets.find((item) => item.id === ticketId);
@@ -96,7 +93,7 @@ export async function spawnTicketAgent(options: {
   }
   let wt: Awaited<ReturnType<typeof ensureTicketWorktree>>;
   try {
-    wt = await ensureTicketWorktree(config, ticket.id, { baseRef: options.baseRef });
+    wt = await ensureTicketWorktree(config, ticket.id);
   } catch (err) {
     rollbackStatus();
     throw err;

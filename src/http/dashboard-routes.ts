@@ -119,7 +119,14 @@ export function createDashboardRoutes({
       async (req, res) => {
         const body = await readJsonBody(req);
         const id = typeof body['id'] === 'string' ? body['id'] : '';
-        sendJson(res, 200, await workflow.finalize(id, body['archive'] !== false));
+        sendJson(
+          res,
+          200,
+          await workflow.finalize(
+            id,
+            typeof body['archive'] === 'boolean' ? body['archive'] : undefined,
+          ),
+        );
       },
     ],
     [
@@ -127,7 +134,14 @@ export function createDashboardRoutes({
       async (req, res) => {
         const body = await readJsonBody(req);
         const id = typeof body['id'] === 'string' ? body['id'] : '';
-        sendJson(res, 200, await workflow.abort(id, body['archive'] !== false));
+        sendJson(
+          res,
+          200,
+          await workflow.abort(
+            id,
+            typeof body['archive'] === 'boolean' ? body['archive'] : undefined,
+          ),
+        );
       },
     ],
     [
