@@ -18,6 +18,7 @@ import {
   runFinalize,
   runHandoff,
   runMerge,
+  runMove,
   runSpawnStacked,
   runSpawnWave,
   runStatus,
@@ -38,6 +39,7 @@ const COMMANDS: Array<[match: (args: CliArgs) => boolean, run: CommandHandler]> 
   [(a) => Boolean(a.abortId), (a, _config, client) => runAbort(a, client)],
   [(a) => a.waitHandoff, (a, _config, client) => runWaitHandoff(a, client)],
   [(a) => Boolean(a.mergeId), (a, _config, client) => runMerge(a, client)],
+  [(a) => Boolean(a.moveId && a.moveTo), (a, _config, client) => runMove(a, client)],
   [(a) => a.spawnStacked, (a, _config, client) => runSpawnStacked(a, client)],
   [(a) => a.spawnWave, (a, _config, client) => runSpawnWave(a, client)],
   [

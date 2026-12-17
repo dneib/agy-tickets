@@ -1,3 +1,12 @@
+import type { TicketStatus } from '../types.ts';
+
+const VALID_MOVE_STATUSES: ReadonlySet<string> = new Set<TicketStatus>([
+  'backlog',
+  'todo',
+  'in-progress',
+  'done',
+]);
+
 export interface CliArgs {
   help: boolean;
   init: boolean;
@@ -22,6 +31,8 @@ export interface CliArgs {
   abortId?: string;
   reviewId?: string;
   mergeId?: string;
+  moveId?: string;
+  moveTo?: TicketStatus;
   spawnWave: boolean;
   spawnStacked: boolean;
   category?: string;
@@ -40,7 +51,7 @@ export interface CliArgs {
 }
 
 export const CLI_USAGE =
-  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
+  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--move <id> <backlog|todo|in-progress|done>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
 
 /** Parses CLI flags from process.argv.slice(2). */
 export function parseCliArgs(argv: string[]): CliArgs {
@@ -217,6 +228,19 @@ export function parseCliArgs(argv: string[]): CliArgs {
         args.mergeId = requireValue('--merge', next);
         i++;
         break;
+      case '--move': {
+        const ticketId = requireValue('--move', next);
+        const targetStatus = requireValue('--move <id> <status>', argv[i + 2]);
+        if (!VALID_MOVE_STATUSES.has(targetStatus)) {
+          throw new Error(
+            `Invalid target status for --move: ${targetStatus} (expected backlog, todo, in-progress, or done)\n${CLI_USAGE}`,
+          );
+        }
+        args.moveId = ticketId;
+        args.moveTo = targetStatus as TicketStatus;
+        i += 2;
+        break;
+      }
       case '--commit':
         args.commit = requireValue('--commit', next);
         i++;

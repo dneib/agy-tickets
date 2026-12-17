@@ -79,6 +79,18 @@ export async function runWaitHandoff(args: ParsedCliArgs, client: TicketClient):
   }
 }
 
+export async function runMove(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const result = await client.move(args.moveId!, args.moveTo!);
+  if (!result) {
+    throw new Error(`Ticket not found: ${args.moveId}`);
+  }
+  if (args.json) {
+    console.log(JSON.stringify({ id: args.moveId, to: args.moveTo, result }, null, 2));
+  } else {
+    console.log(`MOVED ${args.moveId} to=${args.moveTo}`);
+  }
+}
+
 export async function runMerge(args: ParsedCliArgs, client: TicketClient): Promise<void> {
   const data = await client.merge(args.mergeId!, !args.noArchive);
   if (args.json) {

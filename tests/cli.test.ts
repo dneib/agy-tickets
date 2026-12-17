@@ -224,6 +224,8 @@ void test('CLI rejects missing flag values and non-positive numeric flags with u
     ['src/cli.ts', '--port', 'abc'],
     ['src/cli.ts', '--timeout', '0'],
     ['src/cli.ts', '--merge'],
+    ['src/cli.ts', '--move', 'sample-T01'],
+    ['src/cli.ts', '--move', 'sample-T01', 'invalid-status'],
     ['src/cli.ts', '--review-spec', '--json'],
   ]) {
     await assert.rejects(
@@ -235,5 +237,34 @@ void test('CLI rejects missing flag values and non-positive numeric flags with u
         return true;
       },
     );
+  }
+});
+
+void test('--move moves a ticket between folders offline via local store fallback', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-cli-move-'));
+  try {
+    const repoDir = join(tmp, 'repo');
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'backlog'), { recursive: true });
+    mkdirSync(join(repoDir, 'docs', 'tickets', 'todo'), { recursive: true });
+    writeFileSync(
+      join(repoDir, 'docs', 'tickets', 'backlog', 'demo-T01-move.md'),
+      '# Demo — T01: Move me\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const { stdout } = await execFileAsync(
+      'node',
+      [join(repoCwd, 'src', 'cli.ts'), '--move', 'demo-T01-move', 'todo', '--port', '49991'],
+      { cwd: repoDir, encoding: 'utf8' },
+    );
+    assert.match(stdout, /MOVED demo-T01-move to=todo/);
+    assert.equal(
+      readFileSync(join(repoDir, 'docs', 'tickets', 'todo', 'demo-T01-move.md'), 'utf8').includes(
+        'Move me',
+      ),
+      true,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });
