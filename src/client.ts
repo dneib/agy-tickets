@@ -246,6 +246,7 @@ export function createTicketClient(options: {
           getJson<WorktreeReview>(
             `${target.url}/api/review?id=${encodeURIComponent(id)}`,
             'review',
+            15_000,
           ),
         () => inspectTicketWorktree(config, id),
       );

@@ -56,20 +56,30 @@ function readHostConfigFile(repoRoot: string): RawHostConfig {
   return {};
 }
 
+function nearestExistingDir(targetPath: string): string {
+  let dir = resolve(targetPath);
+  while (!existsSync(dir)) {
+    const parent = dirname(dir);
+    if (parent === dir) return dir;
+    dir = parent;
+  }
+  return dir;
+}
+
 /** Loads resolved project paths and automation defaults for a repository. */
 export function loadProjectConfig(
   options: { cwd?: string; explicitRoot?: string; worktreeDir?: string; model?: string } = {},
 ): ProjectConfig {
   const cwd = options.cwd ?? process.cwd();
-  const repoRoot = options.explicitRoot
-    ? resolve(options.explicitRoot, '../..')
+  const explicitTicketsRoot = options.explicitRoot ? resolve(cwd, options.explicitRoot) : undefined;
+  const repoRoot = explicitTicketsRoot
+    ? resolveRepoRoot(nearestExistingDir(explicitTicketsRoot))
     : resolveRepoRoot(cwd);
   const projectName = basename(repoRoot) || 'Project';
   const raw = readHostConfigFile(repoRoot);
 
-  const ticketsRoot = options.explicitRoot
-    ? resolve(options.explicitRoot)
-    : resolve(repoRoot, raw.ticketsDir ?? join('docs', 'tickets'));
+  const ticketsRoot =
+    explicitTicketsRoot ?? resolve(repoRoot, raw.ticketsDir ?? join('docs', 'tickets'));
   const specsRoot = resolve(repoRoot, raw.specsDir ?? join('docs', 'specs'));
   const worktreesDir = options.worktreeDir
     ? resolve(options.worktreeDir)

@@ -399,6 +399,12 @@ function render(snapshot) {
     const agReady = Boolean(snapshot.automation && snapshot.automation.antigravityReady);
     const activeModel =
         (snapshot.automation && snapshot.automation.model) || 'gemini-4-hydrogen-medium';
+    if (activeModel && ![...modelSelectEl.options].some((opt) => opt.value === activeModel)) {
+        const opt = document.createElement('option');
+        opt.value = activeModel;
+        opt.textContent = activeModel + ' (custom)';
+        modelSelectEl.appendChild(opt);
+    }
     modelSelectEl.value = activeModel;
     autoSpawnBtn.setAttribute('aria-pressed', String(autoOn));
     autoSpawnBtn.textContent = 'Auto-spawn: ' + (autoOn ? 'On' : 'Off');

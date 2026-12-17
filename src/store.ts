@@ -8,7 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { parseTicketMarkdown, serializeBacklogTicket, slugifyTitle } from './markdown.ts';
 import {
   SAFE_ID_RE,
@@ -86,7 +86,12 @@ export class TicketStore {
 
   constructor(ticketsRoot: string, projectName?: string) {
     this.ticketsRoot = resolve(ticketsRoot);
-    this.projectName = projectName || basename(resolve(this.ticketsRoot, '../..')) || 'Project';
+    const parent = dirname(this.ticketsRoot);
+    const inferred =
+      basename(this.ticketsRoot) === 'tickets' && basename(parent) === 'docs'
+        ? basename(dirname(parent))
+        : basename(parent) || basename(this.ticketsRoot);
+    this.projectName = projectName || inferred || 'Project';
   }
 
   readRuntimeState(): PersistedRuntimeState {

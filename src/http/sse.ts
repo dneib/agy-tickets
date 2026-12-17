@@ -59,9 +59,15 @@ export class SseHub {
     this.clients.add(res);
     logger.log('sse.connect', { clients: this.clients.size });
     res.write(`event: logs\ndata: ${JSON.stringify(this.recentLogs)}\n\n`);
-    void getInitialSnapshot().then((snapshot) => {
-      if (!res.destroyed) res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
-    });
+    void getInitialSnapshot()
+      .then((snapshot) => {
+        if (!res.destroyed) res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
+      })
+      .catch((err: unknown) => {
+        logger.log('sse.snapshot.error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     req.on('close', () => {
       this.clients.delete(res);
       logger.log('sse.disconnect', { clients: this.clients.size });
