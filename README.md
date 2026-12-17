@@ -85,12 +85,14 @@ npm run test:all
 
 ## Release TODOs (npm)
 
-- [ ] **Align `package.json` `bin`, `files`, and build scripts:** Currently `package.json` points `bin.agy-tickets` to `src/cli.js` and runs `tsc -p tsconfig.build.json` in `prepack`, neither of which exists. Choose one approach:
-  - **Option A — Zero-build (recommended for Node `>= 22.18`):** Point `bin.agy-tickets` to `src/cli.ts`, replace `src/cli.js` and `dist` in `files` with `src`, and remove the `build` / `prepack` scripts.
-  - **Option B — Compiled `dist/`:** Add `tsconfig.build.json` (`noEmit: false`, `outDir: "dist"`, `rewriteRelativeImportExtensions: true`), point `bin.agy-tickets` to `dist/cli.js`, and remove `src/cli.js` from `files`.
-- [ ] **Verify packed tarball and asset resolution:** Run `npm pack`, install the generated `.tgz` into a fresh temporary git repository, and run `npx agy-tickets --init` and `npx agy-tickets --doctor` to verify `skills/` (`src/cli/init.ts`) and `ui/` (`src/http/utils.ts`) resolve cleanly from `node_modules/agy-tickets/`.
-- [ ] **Verify CLI executable permissions:** Confirm the `bin` entrypoint keeps `#!/usr/bin/env node` and executable permissions inside the packed tarball.
-- [ ] **Document npm installation:** Add `npm install -D agy-tickets` / `npx agy-tickets --init` instructions to this README and remove this TODO section once published.
+- [ ] **Set up compiled `dist/` build for npm (`package.json` + `tsconfig.build.json`):** Node.js refuses to strip TypeScript types inside `node_modules/` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), so the published tarball must ship compiled JS while local dev and git submodules stay zero-build:
+  - Add `tsconfig.build.json` (`noEmit: false`, `outDir: "dist"`, `rewriteRelativeImportExtensions: true`).
+  - Point `bin.agy-tickets` to `dist/cli.js` and remove the non-existent `src/cli.js` from `files` (keep `dist`, `ui`, `skills`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`).
+  - Ensure `prepack` runs `npm run build` (`tsc -p tsconfig.build.json`).
+- [ ] **Update `skills/ticket-board/SKILL.md` and `AGENTS.md` for npm installs:** Instruct Antigravity to prefer `agy-tickets` / `npx agy-tickets` (or host wrapper scripts like `just tickets`), falling back to `node tools/agy-tickets/src/cli.ts` when installed as a git submodule.
+- [ ] **Verify packed tarball and asset resolution:** Run `npm pack`, install the generated `.tgz` into a fresh temporary git repository, and run `npx agy-tickets --init` and `npx agy-tickets --doctor` to verify `skills/` (`dist/cli/init.js`) and `ui/` (`dist/http/utils.js`) resolve cleanly from `node_modules/agy-tickets/`.
+- [ ] **Verify CLI executable permissions:** Confirm `dist/cli.js` keeps `#!/usr/bin/env node` and executable permissions inside the packed tarball.
+- [ ] **Document npm installation:** Add `npm install -D agy-tickets` / `npx agy-tickets --init` (and `npx agy-tickets --mcp` for MCP config) to this README and remove this TODO section once published.
 
 ## License
 
