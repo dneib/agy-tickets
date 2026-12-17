@@ -32,7 +32,8 @@ export function assertSafeOrigin(req: IncomingMessage, expectedPort?: number): v
   ) {
     throw new ServiceError(403, 'Forbidden origin');
   }
-  if (expectedPort !== undefined && parsed.port !== String(expectedPort)) {
+  const originPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  if (expectedPort !== undefined && originPort !== String(expectedPort)) {
     throw new ServiceError(403, 'Cross-port origin blocked');
   }
 }

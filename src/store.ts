@@ -29,6 +29,23 @@ interface CachedTicketEntry {
   parsed: Omit<TicketSummary, 'blocked'>;
 }
 
+interface CachedRuntimeState {
+  mtimeMs: number;
+  size: number;
+  state: PersistedRuntimeState;
+}
+
+function cloneRuntimeState(state: PersistedRuntimeState): PersistedRuntimeState {
+  const tickets: Record<string, TicketRuntimeState> = {};
+  for (const [id, entry] of Object.entries(state.tickets)) {
+    tickets[id] = { ...entry };
+  }
+  return {
+    ...(state.automation ? { automation: { ...state.automation } } : {}),
+    tickets,
+  };
+}
+
 const DEFAULT_AUTOMATION: DashboardAutomation = {
   autoSpawn: false,
   antigravityReady: false,
@@ -54,11 +71,18 @@ export function findPrunableTickets(
   });
 }
 
-/** High-performance ticket store caching parsed markdown per (mtimeMs, size). */
+/**
+ * High-performance ticket store caching parsed markdown and runtime state per (mtimeMs, size).
+ *
+ * Ownership note: When the dashboard daemon is running, it is the single writer for
+ * `.agy-tickets-state.json` (CLI/MCP mutations route through HTTP to avoid lost read-modify-write
+ * updates). Direct local writes are only intended as an offline fallback when no daemon is active.
+ */
 export class TicketStore {
   private readonly ticketsRoot: string;
   private readonly projectName: string;
   private readonly fileCache = new Map<string, CachedTicketEntry>();
+  private runtimeCache: CachedRuntimeState | null = null;
 
   constructor(ticketsRoot: string, projectName?: string) {
     this.ticketsRoot = resolve(ticketsRoot);
@@ -67,14 +91,28 @@ export class TicketStore {
 
   readRuntimeState(): PersistedRuntimeState {
     const statePath = join(this.ticketsRoot, STATE_FILE);
-    if (!existsSync(statePath)) return { tickets: {} };
+    if (!existsSync(statePath)) {
+      this.runtimeCache = null;
+      return { tickets: {} };
+    }
     try {
+      const stat = statSync(statePath);
+      if (
+        this.runtimeCache &&
+        this.runtimeCache.mtimeMs === stat.mtimeMs &&
+        this.runtimeCache.size === stat.size
+      ) {
+        return cloneRuntimeState(this.runtimeCache.state);
+      }
       const parsed = JSON.parse(readFileSync(statePath, 'utf8')) as Partial<PersistedRuntimeState>;
-      return {
+      const normalized: PersistedRuntimeState = {
         ...(parsed.automation ? { automation: parsed.automation } : {}),
         tickets: parsed.tickets && typeof parsed.tickets === 'object' ? parsed.tickets : {},
       };
+      this.runtimeCache = { mtimeMs: stat.mtimeMs, size: stat.size, state: normalized };
+      return cloneRuntimeState(normalized);
     } catch {
+      this.runtimeCache = null;
       return { tickets: {} };
     }
   }
@@ -85,6 +123,16 @@ export class TicketStore {
     const tmpPath = `${statePath}.${process.pid}.tmp`;
     writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
     renameSync(tmpPath, statePath);
+    try {
+      const stat = statSync(statePath);
+      this.runtimeCache = {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        state: cloneRuntimeState(state),
+      };
+    } catch {
+      this.runtimeCache = null;
+    }
   }
 
   updateTicketRuntime(ticketId: string, patch: Partial<TicketRuntimeState>): void {
