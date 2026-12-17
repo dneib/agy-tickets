@@ -28,6 +28,7 @@ export interface WorkflowContext {
     reason: HandoffEvent['reason'],
     overrides?: { commit?: string; summary?: string; ts?: string },
   ) => HandoffEvent;
+  clearTicketEvents: (ticketId: string) => void;
   buildSnapshot: (enrichAgentState?: boolean) => Promise<DashboardSnapshot>;
   broadcast: () => Promise<void>;
 }

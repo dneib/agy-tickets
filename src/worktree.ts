@@ -303,7 +303,12 @@ export function mergeAndCleanupWorktree(
     }
 
     const hostStatus = (
-      await runGit(config.repoRoot, ['status', '--porcelain', '--untracked-files=no'])
+      await runGit(config.repoRoot, [
+        'status',
+        '--porcelain',
+        '--untracked-files=no',
+        '--ignore-submodules=all',
+      ])
     ).trim();
     if (hostStatus) {
       return {

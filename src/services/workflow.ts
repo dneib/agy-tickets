@@ -84,6 +84,7 @@ export class WorkflowService {
       currentAgConfig: () => this.currentAgConfig(),
       emitTicketEvent: (ticket, reason, overrides) =>
         this.emitTicketEvent(ticket, reason, overrides),
+      clearTicketEvents: (ticketId) => this.handoffBus.clearTicket(ticketId),
       buildSnapshot: (enrich) => this.buildSnapshot(enrich),
       broadcast: () => this.broadcast(),
     };

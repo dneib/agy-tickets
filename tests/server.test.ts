@@ -469,6 +469,57 @@ void test('server serves static UI, live logs, worktree protection, offline isol
       });
       assert.equal(goodFollowup.status, 200);
       assert.deepEqual(await goodFollowup.json(), { ok: true, conversationId: 'conv-abc-999' });
+
+      // Duplicate handoffs are deduplicated and finalized tickets clear queued events & reject re-merge/handoff
+      writeFileSync(
+        join(ticketsRoot, 'todo', 'feat-T06-sibling.md'),
+        '# Feature — T06: Sibling\n\n- **Spec:** `docs/specs/dedupe.md`\n- **Blocked by:** none\n',
+      );
+      writeFileSync(
+        join(ticketsRoot, 'in-progress', 'feat-T05-dedupe.md'),
+        '# Feature — T05: Dedupe handoff\n\n- **Spec:** `docs/specs/dedupe.md`\n- **Blocked by:** none\n',
+      );
+      for (const summary of ['First handoff', 'Second handoff']) {
+        const res = await fetch(`${handle.url}/api/handoff`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: 'feat-T05-dedupe', commit: 'abc1234', summary }),
+        });
+        assert.equal(res.status, 200);
+      }
+      const fin = await fetch(`${handle.url}/api/finalize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T05-dedupe', archive: false }),
+      });
+      assert.equal(fin.status, 200);
+
+      // Wait queue should have been cleared by finalize (no stale handoff returned)
+      const waitAfterFinalize = await fetch(`${handle.url}/api/wait-handoff?timeout=0.05`);
+      assert.equal(waitAfterFinalize.status, 204);
+
+      // Re-merging or re-handing off an already-merged ticket returns 409 with clear message
+      const reMerge = await fetch(`${handle.url}/api/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T05-dedupe', archive: false }),
+      });
+      assert.equal(reMerge.status, 409);
+      assert.match(((await reMerge.json()) as { error: string }).error, /already merged/i);
+
+      const reHandoff = await fetch(`${handle.url}/api/handoff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'feat-T05-dedupe', commit: 'abc1234' }),
+      });
+      assert.equal(reHandoff.status, 409);
+      assert.match(((await reHandoff.json()) as { error: string }).error, /already merged/i);
+
+      const mergedReview = (await (
+        await fetch(`${handle.url}/api/review?id=feat-T05-dedupe`)
+      ).json()) as { exists: boolean; mergeError?: string };
+      assert.equal(mergedReview.exists, false);
+      assert.match(mergedReview.mergeError ?? '', /already merged/i);
     } finally {
       await handle.close();
     }

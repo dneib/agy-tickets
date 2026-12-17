@@ -27,6 +27,12 @@ export class WorkflowLifecycleService {
     }
   > {
     const ticket = requireTicket(this.context.store, id);
+    if (ticket.handoff === 'merged') {
+      throw new ServiceError(
+        409,
+        `Ticket ${ticket.id} is already merged${ticket.implementedIn ? ` (${ticket.implementedIn})` : ''}`,
+      );
+    }
     const merged = await mergeAndCleanupWorktree(this.context.config, id);
     if (!merged.ok) {
       throw new ServiceError(409, merged.error);
@@ -42,6 +48,7 @@ export class WorkflowLifecycleService {
     });
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.clearTicketEvents(ticket.id);
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
@@ -70,6 +77,9 @@ export class WorkflowLifecycleService {
 
   async handoff(input: HandoffInput): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
     const ticket = requireTicket(this.context.store, input.id);
+    if (ticket.handoff === 'merged') {
+      throw new ServiceError(409, `Ticket ${ticket.id} is already merged`);
+    }
     if (input.status === 'ready' && ticket.worktree && !input.force) {
       const review = await inspectTicketWorktree(this.context.config, ticket.id);
       if (review.exists && (!review.clean || review.aheadCount === 0)) {
@@ -125,6 +135,7 @@ export class WorkflowLifecycleService {
     this.context.store.updateTicketRuntime(ticket.id, { handoff: 'merged', staleAlertedAt: '' });
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.clearTicketEvents(ticket.id);
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
@@ -164,6 +175,7 @@ export class WorkflowLifecycleService {
     const cleanup = await cleanupTicketWorktree(this.context.config, ticket.id);
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.clearTicketEvents(ticket.id);
     this.context.store.deleteTicketRuntime(ticket.id);
     if (ticket.status === 'in-progress') {
       this.context.store.move(ticket.id, 'todo', false);

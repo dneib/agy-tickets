@@ -16,8 +16,23 @@ export class HandoffBus {
       this.waiters.delete(nextWaiter);
       nextWaiter(evt);
     } else {
-      this.queue.push(evt);
-      if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
+      const existingIndex = this.queue.findIndex(
+        (queued) => queued.ticketId === evt.ticketId && queued.reason === evt.reason,
+      );
+      if (existingIndex >= 0) {
+        this.queue[existingIndex] = evt;
+      } else {
+        this.queue.push(evt);
+        if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
+      }
+    }
+  }
+
+  clearTicket(ticketId: string): void {
+    for (let i = this.queue.length - 1; i >= 0; i -= 1) {
+      if (this.queue[i]?.ticketId === ticketId) {
+        this.queue.splice(i, 1);
+      }
     }
   }
 

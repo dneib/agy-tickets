@@ -115,11 +115,21 @@ export class WorkflowStateService {
     };
   }
 
-  review(id: string): Promise<WorktreeReview> {
+  async review(id: string): Promise<WorktreeReview> {
     if (!id || !SAFE_ID_RE.test(id)) {
       throw new ServiceError(400, 'Invalid ticket id');
     }
-    return inspectTicketWorktree(this.context.config, id);
+    const review = await inspectTicketWorktree(this.context.config, id);
+    if (!review.exists) {
+      const ticket = this.context.store.scan().tickets.find((item) => item.id === id);
+      if (ticket?.handoff === 'merged') {
+        return {
+          ...review,
+          mergeError: `Ticket already merged${ticket.implementedIn ? ` (${ticket.implementedIn})` : ''}`,
+        };
+      }
+    }
+    return review;
   }
 
   async update(id: string, patch: TicketUpdatePatch): Promise<DashboardSnapshot> {
