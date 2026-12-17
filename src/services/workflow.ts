@@ -145,6 +145,10 @@ export class WorkflowService {
           if (!this.sse.hasClients()) break;
           this.sse.broadcastSnapshot(await this.buildSnapshot(true));
         } while (this.broadcastQueued);
+      } catch (err) {
+        this.logger.log('sse.broadcast.error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       } finally {
         this.broadcastInFlight = null;
       }
@@ -202,10 +206,18 @@ export class WorkflowService {
             dashboardUrl: this.dashboardUrl,
             antigravity: this.currentAgConfig(),
             logger: this.logger,
-          }).finally(() => {
-            this.inFlightSpawns.delete(ticket.id);
-            void this.broadcast();
-          });
+            knownInProgress: this.knownInProgress,
+          })
+            .catch((err: unknown) => {
+              this.logger.log('agent.spawn.error', {
+                ticket: ticket.id,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            })
+            .finally(() => {
+              this.inFlightSpawns.delete(ticket.id);
+              void this.broadcast();
+            });
         }
       } else {
         this.emitTicketEvent(ticket, 'claim');
