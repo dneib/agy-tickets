@@ -311,9 +311,15 @@ export function mergeAndCleanupWorktree(
       ])
     ).trim();
     if (hostStatus) {
+      const dirtyPreview = hostStatus
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ');
       return {
         ok: false,
-        error: 'Base repository has uncommitted changes — commit or stash before merging',
+        error: `Base repository has uncommitted changes (${dirtyPreview}) — commit or stash before merging`,
       };
     }
 
