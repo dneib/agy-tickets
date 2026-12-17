@@ -18,6 +18,14 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 - **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`) live in separate component folders with their own HTML, CSS, and JS files.
 - **Click-based dashboard controls:** Board (with drag-and-drop), list, backlog, command palette (`Ctrl+K` / `Cmd+K`), inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
+## Quickstart (npm)
+
+```bash
+npm install agy-tickets
+npx agy-tickets --init
+npx agy-tickets --doctor
+```
+
 ## Quickstart (Git Submodule)
 
 ```bash
