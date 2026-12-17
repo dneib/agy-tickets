@@ -276,7 +276,7 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
         { config, port: handle.port },
       );
       assert.ok(mcpTools);
-      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 12);
+      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 11);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',
@@ -288,6 +288,11 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
       );
       assert.ok(mcpList);
       assert.equal((mcpList['result'] as { isError?: boolean }).isError, undefined);
+
+      // Multi-waiter broadcast: two concurrent /api/wait-handoff listeners both wake on abort
+      const wait1 = fetch(`${handle.url}/api/wait-handoff?timeout=3`).then((r) => r.json());
+      const wait2 = fetch(`${handle.url}/api/wait-handoff?timeout=3`).then((r) => r.json());
+      await new Promise((r) => setTimeout(r, 30));
 
       // Cleanup wave-T03-beta worktree before tmp removal
       await ensureTicketWorktree(config, 'wave-T03-beta');
@@ -329,6 +334,24 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
       assert.match(abortOut, /ABORTED wave-T03-beta worktreeRemoved=true branchRemoved=true/);
       assert.equal(existsSync(join(worktreesDir, 'wave-T03-beta')), false);
       assert.equal(existsSync(join(ticketsRoot, 'todo', 'wave-T03-beta.md')), true);
+
+      const [evt1, evt2] = (await Promise.all([wait1, wait2])) as {
+        ticketId: string;
+        reason: string;
+        seq?: number;
+      }[];
+      assert.equal(evt1?.ticketId, 'wave-T03-beta');
+      assert.equal(evt1?.reason, 'aborted');
+      assert.equal(evt2?.ticketId, 'wave-T03-beta');
+      assert.equal(evt2?.reason, 'aborted');
+      assert.equal(evt1?.seq, evt2?.seq);
+
+      const { stdout: logsOut } = await execFileAsync(
+        'node',
+        [join(repoCwd, 'src', 'cli.ts'), '--logs', '--tail', '5', '--port', String(handle.port)],
+        { cwd: repoDir, encoding: 'utf8' },
+      );
+      assert.match(logsOut, /ticket\.abort/);
     } finally {
       await handle.close();
     }

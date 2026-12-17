@@ -1,4 +1,4 @@
-import { archiveConversation } from '../antigravity.ts';
+import { archiveConversation, pinConversation } from '../antigravity.ts';
 import { ServiceError } from '../errors.ts';
 import { appendMetric } from '../metrics.ts';
 import type { DashboardSnapshot, HandoffEvent } from '../types.ts';
@@ -19,13 +19,22 @@ export class WorkflowLifecycleService {
 
   async merge(
     id: string,
-    shouldArchive = true,
+    options?: boolean | { archive?: boolean; refill?: boolean },
   ): Promise<
     DashboardSnapshot & {
       merged: { ok: true; commit: string; baseBranch: string; warning?: string };
       pruned: string[];
+      refilled?: import('../types.ts').SpawnResult[];
     }
   > {
+    const shouldArchive =
+      typeof options === 'boolean'
+        ? options
+        : (options?.archive ?? this.context.config.archiveOnMerge);
+    const shouldRefill =
+      typeof options === 'object' && options?.refill !== undefined
+        ? options.refill
+        : this.context.config.autoRefill && this.context.getAutoSpawn();
     const ticket = requireTicket(this.context.store, id);
     if (ticket.handoff === 'merged') {
       throw new ServiceError(
@@ -38,8 +47,12 @@ export class WorkflowLifecycleService {
       throw new ServiceError(409, merged.error);
     }
     const ag = this.context.currentAgConfig();
-    if (shouldArchive && ticket.conversationId && ag) {
-      await archiveConversation(ag, ticket.conversationId);
+    if (ticket.conversationId && ag) {
+      if (shouldArchive) {
+        await archiveConversation(ag, ticket.conversationId);
+      } else {
+        await pinConversation(ag, ticket.conversationId, false);
+      }
     }
     this.context.store.updateTicketRuntime(ticket.id, {
       implementedIn: merged.commit,
@@ -49,6 +62,11 @@ export class WorkflowLifecycleService {
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
     this.context.clearTicketEvents(ticket.id);
+    this.context.emitTicketEvent(ticket, 'merged', {
+      commit: merged.commit,
+      summary: 'Merged into base branch',
+      notifyOnly: true,
+    });
     if (ticket.status !== 'done') {
       this.context.store.move(ticket.id, 'done', false);
     }
@@ -70,9 +88,14 @@ export class WorkflowLifecycleService {
     if (merged.warning) {
       this.context.logger.log('ticket.merge.warning', { ticket: id, warning: merged.warning });
     }
+    let refilled: import('../types.ts').SpawnResult[] | undefined;
+    if (shouldRefill && this.context.spawnWave) {
+      const wave = await this.context.spawnWave();
+      refilled = wave.spawned;
+    }
     const snapshot = await this.context.buildSnapshot(false);
     void this.context.broadcast();
-    return { ...snapshot, merged, pruned };
+    return { ...snapshot, merged, pruned, ...(refilled ? { refilled } : {}) };
   }
 
   async handoff(input: HandoffInput): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
@@ -176,6 +199,10 @@ export class WorkflowLifecycleService {
     this.context.knownInProgress.delete(ticket.id);
     this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
     this.context.clearTicketEvents(ticket.id);
+    this.context.emitTicketEvent(ticket, 'aborted', {
+      summary: 'Ticket aborted and returned to todo',
+      notifyOnly: true,
+    });
     this.context.store.deleteTicketRuntime(ticket.id);
     if (ticket.status === 'in-progress') {
       this.context.store.move(ticket.id, 'todo', false);

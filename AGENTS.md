@@ -14,12 +14,12 @@
 
 ## Orchestration Commands
 
-- **Move / promote ticket:** `node tools/agy-tickets/src/cli.ts --move <id> <backlog|todo|in-progress|done>`
+- **Move / promote tickets:** `node tools/agy-tickets/src/cli.ts --move <id1,id2,...> <backlog|todo|in-progress|done>`
 - **Spec audit (read-only):** `node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md`
 - **Parallel non-conflicting wave:** `node tools/agy-tickets/src/cli.ts --spawn-wave [--max-concurrency <n>] [--ids a,b,c]`
-- **Sequential stacked branches:** `node tools/agy-tickets/src/cli.ts --spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]`
-- **Inspect worktree / mergeability:** `node tools/agy-tickets/src/cli.ts --review <id>`
-- **One-step merge, cleanup, & archive:** `node tools/agy-tickets/src/cli.ts --merge <id> [--no-archive]`
+- **Inspect worktree / diff / mergeability:** `node tools/agy-tickets/src/cli.ts --review <id> [--diff]`
+- **One-step rebase, ff-only merge, cleanup, & archive:** `node tools/agy-tickets/src/cli.ts --merge <id> [--no-archive] [--refill]`
+- **Tail daemon logs:** `node tools/agy-tickets/src/cli.ts --logs [--tail <n>]`
 - **Abort / reset an in-progress ticket:** `node tools/agy-tickets/src/cli.ts --abort <id> [--no-archive]` (archives conversation, force-removes worktree & branch, clears runtime state, and returns ticket to `todo/`)
 - **Cycle-time telemetry:** `node tools/agy-tickets/src/cli.ts --metrics --json`
 
@@ -33,4 +33,4 @@
     - For `reason=handoff`, review the commit in the worktree (`--review <id>`), merge & clean up in one step (`--merge <id>`), or finalize manually (`--finalize <id>`), then re-arm `--wait`.
     - For `reason=blocked`, report the blocker to the user, send guidance via `POST /api/followup`, or reset with `--abort <id>`, then re-arm `--wait`.
     - For `reason=stale`, inspect the worktree (`--review <id>`), send a follow-up prompt via `POST /api/followup` (or MCP `send_followup`), or reset with `--abort <id>`, then re-arm `--wait`.
-- Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `spawn_stacked`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.
+- Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.

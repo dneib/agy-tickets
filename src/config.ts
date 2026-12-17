@@ -14,6 +14,8 @@ interface RawHostConfig {
   staleMinutes?: number;
   worktreeSetupCommand?: string;
   reuseWorktrees?: boolean;
+  autoRefill?: boolean;
+  archiveOnMerge?: boolean;
   verifyCommand?: string;
 }
 
@@ -108,6 +110,8 @@ export function loadProjectConfig(
       typeof raw.staleMinutes === 'number' && raw.staleMinutes > 0 ? raw.staleMinutes : 10,
     worktreeSetupCommand: raw.worktreeSetupCommand ?? '',
     reuseWorktrees: raw.reuseWorktrees === true,
+    autoRefill: raw.autoRefill === true,
+    archiveOnMerge: raw.archiveOnMerge !== false,
     verifyCommand: raw.verifyCommand ?? '',
   };
 }

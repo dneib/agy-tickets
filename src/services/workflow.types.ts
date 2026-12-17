@@ -26,9 +26,10 @@ export interface WorkflowContext {
   emitTicketEvent: (
     ticket: Partial<import('../types.ts').TicketSummary> & { id: string },
     reason: HandoffEvent['reason'],
-    overrides?: { commit?: string; summary?: string; ts?: string },
+    overrides?: { commit?: string; summary?: string; ts?: string; notifyOnly?: boolean },
   ) => HandoffEvent;
   clearTicketEvents: (ticketId: string) => void;
+  spawnWave?: () => Promise<{ spawned: import('../types.ts').SpawnResult[] }>;
   buildSnapshot: (enrichAgentState?: boolean) => Promise<DashboardSnapshot>;
   broadcast: () => Promise<void>;
 }

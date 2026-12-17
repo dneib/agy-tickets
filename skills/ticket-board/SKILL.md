@@ -33,8 +33,8 @@ _(If the host repo defines a wrapper like `just tickets`, prefer `just tickets -
 ## 2. Spawn & Review Commands
 
 ```bash
-# Move / promote a ticket between folders (backlog, todo, in-progress, done)
-node tools/agy-tickets/src/cli.ts --move <id> <backlog|todo|in-progress|done>
+# Move / promote one or more tickets between folders (backlog, todo, in-progress, done)
+node tools/agy-tickets/src/cli.ts --move <id1,id2,...> <backlog|todo|in-progress|done>
 
 # Read-only spec audit before slicing into tickets
 node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md
@@ -42,11 +42,11 @@ node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md
 # Spawn a parallel wave of unblocked, non-conflicting todo tickets
 node tools/agy-tickets/src/cli.ts --spawn-wave [--max-concurrency <n>] [--ids a,b,c]
 
-# Spawn sequential stacked branches for related tickets
-node tools/agy-tickets/src/cli.ts --spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]
+# Inspect worktree commits, diffStat (or --diff patch), dirty files, and mergeability
+node tools/agy-tickets/src/cli.ts --review <id> [--diff]
 
-# Inspect worktree diff, dirty files, and dry-run mergeability
-node tools/agy-tickets/src/cli.ts --review <id>
+# Tail recent daemon logs
+node tools/agy-tickets/src/cli.ts --logs [--tail <n>]
 
 # View cycle-time and model throughput metrics
 node tools/agy-tickets/src/cli.ts --metrics --json
@@ -66,8 +66,8 @@ node tools/agy-tickets/src/cli.ts --wait
 - **`HANDOFF <id> ... reason=handoff`**: Inspect the worktree with `--review <id>`, then merge & clean up in one step (or finalize after a manual merge) and re-arm `--wait`:
 
 ```bash
-# Preferred: merge branch into base, remove worktree/branch, archive, and prune
-node tools/agy-tickets/src/cli.ts --merge <id>
+# Preferred: rebase & ff-only merge into base, clean up worktree/branch, archive, prune (add --refill to fill freed slot)
+node tools/agy-tickets/src/cli.ts --merge <id> [--refill]
 
 # Or, if already merged manually:
 node tools/agy-tickets/src/cli.ts --finalize <id>

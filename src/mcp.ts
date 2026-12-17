@@ -101,26 +101,16 @@ const MCP_TOOLS = [
     },
   },
   {
-    name: 'spawn_stacked',
-    description:
-      'Spawn todo tickets sequentially in order with each branch based on its predecessor.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        ids: { type: 'array', items: { type: 'string' } },
-        maxConcurrency: { type: 'number' },
-        category: { type: 'string' },
-        id: { type: 'string' },
-      },
-    },
-  },
-  {
     name: 'merge_ticket',
     description:
       'Merge a clean ticket branch into the base branch, clean up worktree, and archive.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' }, archive: { type: 'boolean' } },
+      properties: {
+        id: { type: 'string' },
+        archive: { type: 'boolean' },
+        refill: { type: 'boolean' },
+      },
       required: ['id'],
     },
   },
@@ -214,17 +204,14 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
         readOptionalStringArray(args, 'ids'),
       ),
     ),
-  spawn_stacked: async (client, args) =>
-    textResult(
-      await client.spawnStacked({
-        ids: readOptionalStringArray(args, 'ids'),
-        maxConcurrency: readOptionalNumber(args, 'maxConcurrency'),
-        category: readOptionalString(args, 'category'),
-        ticketId: readOptionalString(args, 'id'),
-      }),
-    ),
   merge_ticket: async (client, args) =>
-    textResult(await client.merge(readString(args, 'id'), readBoolean(args, 'archive', true))),
+    textResult(
+      await client.merge(
+        readString(args, 'id'),
+        typeof args['archive'] === 'boolean' ? args['archive'] : undefined,
+        typeof args['refill'] === 'boolean' ? args['refill'] : undefined,
+      ),
+    ),
   send_followup: async (client, args) =>
     textResult(await client.followup(readString(args, 'id'), readString(args, 'message'))),
 };

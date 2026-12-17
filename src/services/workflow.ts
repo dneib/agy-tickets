@@ -19,7 +19,7 @@ import {
   type WorktreeReview,
 } from '../types.ts';
 import type { AgentTracker } from './agent-tracker.ts';
-import { spawnReadyWave, spawnStackedTickets, spawnTicketAgent } from './spawner.ts';
+import { spawnReadyWave, spawnTicketAgent } from './spawner.ts';
 import { WorkflowLifecycleService } from './workflow-lifecycle.ts';
 import { WorkflowStateService } from './workflow-state.ts';
 import type {
@@ -86,6 +86,7 @@ export class WorkflowService {
       emitTicketEvent: (ticket, reason, overrides) =>
         this.emitTicketEvent(ticket, reason, overrides),
       clearTicketEvents: (ticketId) => this.handoffBus.clearTicket(ticketId),
+      spawnWave: () => this.spawnWave(),
       buildSnapshot: (enrich) => this.buildSnapshot(enrich),
       broadcast: () => this.broadcast(),
     };
@@ -161,7 +162,7 @@ export class WorkflowService {
   private emitTicketEvent(
     ticket: Partial<TicketSummary> & { id: string },
     reason: HandoffEvent['reason'],
-    overrides?: { commit?: string; summary?: string; ts?: string },
+    overrides?: { commit?: string; summary?: string; ts?: string; notifyOnly?: boolean },
   ): HandoffEvent {
     const evt: HandoffEvent = {
       ticketId: ticket.id,
@@ -174,14 +175,15 @@ export class WorkflowService {
       reason,
       ts: overrides?.ts ?? new Date().toISOString(),
     };
-    this.logger.log(reason === 'claim' ? 'ticket.claim' : 'agent.handoff', {
-      ticket: evt.ticketId,
-      reason: evt.reason,
-      commit: evt.commit || undefined,
-      branch: evt.branch || undefined,
-    });
-    this.handoffBus.emit(evt);
-    return evt;
+    if (!overrides?.notifyOnly) {
+      this.logger.log(reason === 'claim' ? 'ticket.claim' : 'agent.handoff', {
+        ticket: evt.ticketId,
+        reason: evt.reason,
+        commit: evt.commit || undefined,
+        branch: evt.branch || undefined,
+      });
+    }
+    return this.handoffBus.emit(evt, { notifyOnly: overrides?.notifyOnly });
   }
 
   handleFsChange(evt: { status: TicketStatus; filename: string | null }): void {
@@ -288,42 +290,12 @@ export class WorkflowService {
     return { ...snapshot, spawned, skipped };
   }
 
-  async spawnStacked(
-    options: {
-      maxConcurrency?: number;
-      ids?: string[];
-      category?: string;
-      ticketId?: string;
-    } = {},
-  ): Promise<DashboardSnapshot & { spawned: SpawnResult[] }> {
-    const limit =
-      typeof options.maxConcurrency === 'number' && options.maxConcurrency > 0
-        ? options.maxConcurrency
-        : this.config.maxConcurrency;
-    const spawned = await spawnStackedTickets({
-      config: this.config,
-      store: this.store,
-      inFlightSpawns: this.inFlightSpawns,
-      maxConcurrency: limit,
-      ids: options.ids,
-      category: options.category,
-      ticketId: options.ticketId,
-      dashboardUrl: this.dashboardUrl,
-      antigravity: this.currentAgConfig(),
-      logger: this.logger,
-      knownInProgress: this.knownInProgress,
-    });
-    const snapshot = await this.buildSnapshot(true);
-    void this.broadcast();
-    return { ...snapshot, spawned };
-  }
-
   review(id: string): Promise<WorktreeReview> {
     return this.stateService.review(id);
   }
 
-  merge(id: string, shouldArchive = true) {
-    return this.lifecycleService.merge(id, shouldArchive);
+  merge(id: string, options?: boolean | { archive?: boolean; refill?: boolean }) {
+    return this.lifecycleService.merge(id, options);
   }
 
   update(id: string, patch: TicketUpdatePatch) {

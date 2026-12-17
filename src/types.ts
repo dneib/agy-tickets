@@ -41,6 +41,7 @@ export interface LogEntry {
 }
 
 export interface HandoffEvent {
+  seq?: number;
   ticketId: string;
   branch: string;
   worktree: string;
@@ -48,7 +49,7 @@ export interface HandoffEvent {
   spawnerId: string;
   commit: string;
   summary: string;
-  reason: 'handoff' | 'blocked' | 'claim' | 'stale';
+  reason: 'handoff' | 'blocked' | 'claim' | 'stale' | 'merged' | 'aborted';
   ts: string;
 }
 
@@ -65,6 +66,8 @@ export interface ProjectConfig {
   staleMinutes: number;
   worktreeSetupCommand: string;
   reuseWorktrees: boolean;
+  autoRefill: boolean;
+  archiveOnMerge: boolean;
   verifyCommand: string;
 }
 

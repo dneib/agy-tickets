@@ -260,17 +260,35 @@ void test('--move moves a ticket between folders offline via local store fallbac
       join(repoDir, 'docs', 'tickets', 'backlog', 'demo-T01-move.md'),
       '# Demo — T01: Move me\n\n- **Spec:** none\n- **Blocked by:** none\n',
     );
+    writeFileSync(
+      join(repoDir, 'docs', 'tickets', 'backlog', 'demo-T02-move.md'),
+      '# Demo — T02: Move me too\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
 
     const { stdout } = await execFileAsync(
       'node',
-      [join(repoCwd, 'src', 'cli.ts'), '--move', 'demo-T01-move', 'todo', '--port', '49991'],
+      [
+        join(repoCwd, 'src', 'cli.ts'),
+        '--move',
+        'demo-T01-move,demo-T02-move',
+        'todo',
+        '--port',
+        '49991',
+      ],
       { cwd: repoDir, encoding: 'utf8' },
     );
     assert.match(stdout, /MOVED demo-T01-move to=todo/);
+    assert.match(stdout, /MOVED demo-T02-move to=todo/);
     assert.equal(
       readFileSync(join(repoDir, 'docs', 'tickets', 'todo', 'demo-T01-move.md'), 'utf8').includes(
         'Move me',
+      ),
+      true,
+    );
+    assert.equal(
+      readFileSync(join(repoDir, 'docs', 'tickets', 'todo', 'demo-T02-move.md'), 'utf8').includes(
+        'Move me too',
       ),
       true,
     );

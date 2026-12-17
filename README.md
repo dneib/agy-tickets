@@ -9,13 +9,12 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 - **Worktree orchestration & safety:**
   - **Reusable worktree slots (`reuseWorktrees: true`):** Reuses persistent `slot-1`, `slot-2`, ... directories across tickets using `git clean -fd` and detached HEAD on merge/abort, preserving gitignored build caches (`target/`, `node_modules/`, `.venv/`, `build/`).
   - **Scope conflict detection:** Highlights overlapping `Scope:` paths/directories/globs across `in-progress` tickets (`Conflict: <keys>`).
-  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency` (optionally scoped with `--ids`).
-  - **Stacked spawning (`--spawn-stacked`):** Spawns related `todo` tickets sequentially with each branch stacked on its predecessor (or an active `in-progress` parent), selectable by `--ids`, `--category`, or largest spec/scope group.
+  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency` (optionally scoped with `--ids`), reporting skipped tickets and reasons (`blocked`, `concurrency`, `conflict`, `in-flight`), with optional `--merge <id> --refill` or `autoRefill: true`.
   - **Per-ticket `Model:` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`), tier aliases (`flash_lite`, `flash`, `pro`), and custom model IDs, with automatic fallback retries on quota/429 errors.
   - **Observational turn polling:** Polls `GetConversation` for `Agent: Working` / `Agent: Idle <N>m` badges without auto-completing on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running).
   - **Pre-handoff guard, merge review, & abort/reset:** Rejects `ready` handoffs on dirty or zero-commit worktrees with structured JSON details (HTTP `409` `{ error, review }`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, sends follow-up instructions via `POST /api/followup` (or the ticket drawer), merges/cleans up/archives in one step via `--merge`, and scraps/resets an `in-progress` ticket back to `todo/` via `--abort`.
 - **Fresh-context spec review (`--review-spec`):** Spawns a single read-only Antigravity conversation to audit a spec and write `docs/specs/<slug>.review.md` before ticket slicing.
-- **Built-in stdio MCP server (`--mcp`):** Optional JSON-RPC 2.0 server meant to be registered in Antigravity's MCP configuration. Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `spawn_stacked`, `merge_ticket`, and `send_followup`.
+- **Built-in stdio MCP server (`--mcp`):** Optional JSON-RPC 2.0 server meant to be registered in Antigravity's MCP configuration. Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup`.
 - **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`) live in separate component folders with their own HTML, CSS, and JS files.
 - **Click-based dashboard controls:** Board (with drag-and-drop), list, backlog, command palette (`Ctrl+K` / `Cmd+K`), inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
@@ -45,6 +44,8 @@ Place at the host repository root to customize paths, concurrency, fallback mode
   "staleMinutes": 10,
   "worktreeSetupCommand": "pnpm install --prefer-offline",
   "reuseWorktrees": true,
+  "autoRefill": false,
+  "archiveOnMerge": true,
   "verifyCommand": "just check && just lint && just test"
 }
 ```
@@ -53,15 +54,14 @@ Place at the host repository root to customize paths, concurrency, fallback mode
 
 ```text
 agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--stop] [--restart]
-            [--doctor] [--metrics] [--mcp] [--open]
+            [--logs [--tail <n>]] [--doctor] [--metrics] [--mcp] [--open]
             [--review-spec <path>]
-            [--move <id> <backlog|todo|in-progress|done>]
+            [--move <id1,id2,...> <backlog|todo|in-progress|done>]
             [--wait | --wait-handoff [--timeout <s>]]
             [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
-            [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]
-            [--abort <id> [--no-archive]]
+            [--review <id> [--diff]] [--merge <id> [--no-archive] [--refill]]
+            [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]]
             [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]]
-            [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]]
             [--wait-claim [--ignore a,b] [--timeout <s>]]
             [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]

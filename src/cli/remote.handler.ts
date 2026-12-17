@@ -72,6 +72,10 @@ export async function runWaitHandoff(args: ParsedCliArgs, client: TicketClient):
     console.log(JSON.stringify(evt, null, 2));
   } else if (evt.reason === 'claim') {
     console.log(`CLAIM ${evt.ticketId}: ${evt.summary}`);
+  } else if (evt.reason === 'merged') {
+    console.log(`MERGED_EVENT ${evt.ticketId} commit=${evt.commit || 'none'}: ${evt.summary}`);
+  } else if (evt.reason === 'aborted') {
+    console.log(`ABORTED_EVENT ${evt.ticketId}: ${evt.summary}`);
   } else {
     console.log(
       `HANDOFF ${evt.ticketId} branch=${evt.branch} worktree=${evt.worktree} commit=${evt.commit || 'none'} reason=${evt.reason}: ${evt.summary}`,
@@ -80,41 +84,66 @@ export async function runWaitHandoff(args: ParsedCliArgs, client: TicketClient):
 }
 
 export async function runMove(args: ParsedCliArgs, client: TicketClient): Promise<void> {
-  const result = await client.move(args.moveId!, args.moveTo!);
-  if (!result) {
-    throw new Error(`Ticket not found: ${args.moveId}`);
+  const ids = args.moveIds ?? [];
+  const to = args.moveTo!;
+  const moved: { id: string; to: string; result: unknown }[] = [];
+  for (const id of ids) {
+    const result = await client.move(id, to);
+    if (!result) {
+      throw new Error(`Ticket not found: ${id}`);
+    }
+    moved.push({ id, to, result });
   }
   if (args.json) {
-    console.log(JSON.stringify({ id: args.moveId, to: args.moveTo, result }, null, 2));
+    console.log(JSON.stringify(moved.length === 1 ? moved[0] : moved, null, 2));
   } else {
-    console.log(`MOVED ${args.moveId} to=${args.moveTo}`);
+    for (const item of moved) {
+      console.log(`MOVED ${item.id} to=${item.to}`);
+    }
   }
 }
 
 export async function runMerge(args: ParsedCliArgs, client: TicketClient): Promise<void> {
-  const data = await client.merge(args.mergeId!, !args.noArchive);
+  const data = await client.merge(
+    args.mergeId!,
+    args.noArchive ? false : undefined,
+    args.refill ? true : undefined,
+  );
   if (args.json) {
     console.log(
-      JSON.stringify({ id: args.mergeId, merged: data.merged, pruned: data.pruned ?? [] }, null, 2),
+      JSON.stringify(
+        {
+          id: args.mergeId,
+          merged: data.merged,
+          pruned: data.pruned ?? [],
+          ...(data.refilled ? { refilled: data.refilled } : {}),
+        },
+        null,
+        2,
+      ),
     );
   } else {
+    const refillSuffix = data.refilled
+      ? ` refilled=${data.refilled.filter((item) => item.ok).length}`
+      : '';
     console.log(
-      `MERGED ${args.mergeId} commit=${data.merged?.commit || 'none'} base=${data.merged?.baseBranch || 'HEAD'} pruned=${data.pruned?.length ? data.pruned.join(',') : 'none'}`,
+      `MERGED ${args.mergeId} commit=${data.merged?.commit || 'none'} base=${data.merged?.baseBranch || 'HEAD'} pruned=${data.pruned?.length ? data.pruned.join(',') : 'none'}${refillSuffix}`,
     );
   }
 }
 
-export async function runSpawnStacked(args: ParsedCliArgs, client: TicketClient): Promise<void> {
-  const data = await client.spawnStacked({
-    maxConcurrency: args.maxConcurrency,
-    category: args.category,
-    ids: args.ids,
-  });
+export async function runLogs(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const entries = await client.logs();
+  const limit = args.tail ?? 50;
+  const sliced = entries.slice(-limit);
   if (args.json) {
-    console.log(JSON.stringify(data.spawned ?? [], null, 2));
+    console.log(JSON.stringify(sliced, null, 2));
+  } else if (sliced.length === 0) {
+    console.log('(no logs)');
   } else {
-    const okCount = (data.spawned ?? []).filter((x) => x.ok).length;
-    console.log(`SPAWN_STACKED spawned=${okCount}`);
+    for (const entry of sliced) {
+      console.log(entry.line);
+    }
   }
 }
 

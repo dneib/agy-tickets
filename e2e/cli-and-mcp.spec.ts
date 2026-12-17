@@ -51,16 +51,14 @@ test('CLI commands, reactive claim/blocked/handoff loops, --no-archive, and --re
       'spec-review',
     ]);
 
-    // 3. CLI --spawn-stacked --ids spawns in caller order and stacks branches
-    const { stdout: stackJson } = await execFileAsync(
+    // 3. CLI --spawn-wave --ids spawns in caller order
+    const { stdout: waveJson } = await execFileAsync(
       'node',
-      [cliPath, '--spawn-stacked', '--ids', 'cli-T01-base,cli-T02-top', '--json'],
+      [cliPath, '--spawn-wave', '--ids', 'cli-T01-base,cli-T02-top', '--json'],
       { cwd: ws.repoRoot, env, encoding: 'utf8' },
     );
-    const stacked = JSON.parse(stackJson) as SpawnResult[];
-    expect(stacked.map((s) => s.ticketId)).toEqual(['cli-T01-base', 'cli-T02-top']);
-    expect(stacked[1]?.stackedOn).toBe('ticket/cli-T01-base');
-    ws.assertBranchAncestor('ticket/cli-T01-base', 'ticket/cli-T02-top');
+    const wave = JSON.parse(waveJson) as { spawned: SpawnResult[]; skipped: unknown[] };
+    expect(wave.spawned.map((s) => s.ticketId)).toEqual(['cli-T01-base', 'cli-T02-top']);
 
     // 4. Blocked handoff wakes --wait with reason=blocked, then ready handoff wakes --wait with reason=handoff
     const blockedWait = execFileAsync('node', [cliPath, '--wait', '--timeout', '5'], {

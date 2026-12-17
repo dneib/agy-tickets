@@ -50,15 +50,34 @@ export async function runDoctor(
   }
 }
 
-export async function runReview(args: CliArgs, client: TicketClient): Promise<void> {
+export async function runReview(
+  args: CliArgs,
+  config: ProjectConfig,
+  client: TicketClient,
+): Promise<void> {
   const review = await client.review(args.reviewId!);
+  let diff = '';
+  if (args.diff && review.exists && review.aheadCount > 0) {
+    try {
+      diff = execFileSync('git', ['diff', `${review.baseBranch}...${review.branch}`], {
+        cwd: config.repoRoot,
+        encoding: 'utf8',
+      });
+    } catch {
+      diff = '';
+    }
+  }
   if (args.json) {
-    console.log(JSON.stringify(review, null, 2));
+    console.log(JSON.stringify(args.diff ? { ...review, diff } : review, null, 2));
   } else {
     console.log(
       `REVIEW ${review.ticketId} clean=${review.clean} ahead=${review.aheadCount} mergeable=${review.mergeable} branch=${review.branch}`,
     );
+    for (const commit of review.commits) {
+      console.log(`  commit ${commit}`);
+    }
     if (review.diffStat) console.log(review.diffStat);
+    if (diff) console.log(diff.trimEnd());
     if (review.mergeError) console.log(`conflict: ${review.mergeError}`);
   }
 }

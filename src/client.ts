@@ -12,6 +12,7 @@ import { TicketStore } from './store.ts';
 import type {
   DashboardSnapshot,
   HandoffEvent,
+  LogEntry,
   ProjectConfig,
   ServerDiscoveryInfo,
   SpawnResult,
@@ -39,6 +40,7 @@ export type TicketAbortResponse = DashboardSnapshot & {
 export type TicketMergeResponse = DashboardSnapshot & {
   merged?: { commit: string; baseBranch: string };
   pruned?: string[];
+  refilled?: SpawnResult[];
 };
 export type TicketSpawnResponse = DashboardSnapshot & { spawn?: SpawnResult };
 export type TicketWaveResponse = DashboardSnapshot & {
@@ -177,15 +179,10 @@ export interface TicketClient {
   }) => Promise<TicketHandoffResponse>;
   finalize: (id: string, archive?: boolean) => Promise<TicketFinalizeResponse>;
   abort: (id: string, archive?: boolean) => Promise<TicketAbortResponse>;
-  merge: (id: string, archive?: boolean) => Promise<TicketMergeResponse>;
+  merge: (id: string, archive?: boolean, refill?: boolean) => Promise<TicketMergeResponse>;
+  logs: () => Promise<LogEntry[]>;
   spawn: (id: string, model?: string) => Promise<TicketSpawnResponse>;
   spawnWave: (maxConcurrency?: number, ids?: string[]) => Promise<TicketWaveResponse>;
-  spawnStacked: (options?: {
-    maxConcurrency?: number;
-    ids?: string[];
-    category?: string;
-    ticketId?: string;
-  }) => Promise<TicketWaveResponse>;
   followup: (id: string, message: string) => Promise<{ ok: true; conversationId: string }>;
   prune: () => Promise<{ pruned: string[]; snapshot: DashboardSnapshot }>;
   waitHandoff: (timeoutSeconds?: number) => Promise<HandoffEvent | null>;
@@ -287,8 +284,19 @@ export function createTicketClient(options: {
     abort(id, archive = true) {
       return postJson<TicketAbortResponse>(`${target.url}/api/abort`, { id, archive }, 'abort');
     },
-    merge(id, archive = true) {
-      return postJson<TicketMergeResponse>(`${target.url}/api/merge`, { id, archive }, 'merge');
+    merge(id, archive, refill) {
+      return postJson<TicketMergeResponse>(
+        `${target.url}/api/merge`,
+        {
+          id,
+          ...(typeof archive === 'boolean' ? { archive } : {}),
+          ...(typeof refill === 'boolean' ? { refill } : {}),
+        },
+        'merge',
+      );
+    },
+    logs() {
+      return getJson<LogEntry[]>(`${target.url}/api/logs`, 'logs');
     },
     spawn(id, model) {
       return postJson<TicketSpawnResponse>(
@@ -305,18 +313,6 @@ export function createTicketClient(options: {
           ...(ids && ids.length > 0 ? { ids } : {}),
         },
         'spawn-wave',
-      );
-    },
-    spawnStacked(options = {}) {
-      return postJson<TicketWaveResponse>(
-        `${target.url}/api/spawn-stacked`,
-        {
-          ...(options.maxConcurrency ? { maxConcurrency: options.maxConcurrency } : {}),
-          ...(options.ids && options.ids.length > 0 ? { ids: options.ids } : {}),
-          ...(options.category ? { category: options.category } : {}),
-          ...(options.ticketId ? { id: options.ticketId } : {}),
-        },
-        'spawn-stacked',
       );
     },
     followup(id, message) {

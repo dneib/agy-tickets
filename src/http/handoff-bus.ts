@@ -4,28 +4,41 @@ import { sendJson } from './utils.ts';
 
 const MAX_QUEUE_SIZE = 200;
 
-/** Long-poll queue and waiter registry for handoff and claim notifications. */
+/** Long-poll queue and multi-waiter broadcast bus for handoff, claim, and lifecycle events. */
 export class HandoffBus {
+  private nextSeq = 1;
+  private readonly history: HandoffEvent[] = [];
   private readonly queue: HandoffEvent[] = [];
   private readonly waiters = new Set<(evt: HandoffEvent | null) => void>();
 
-  emit(evt: HandoffEvent): void {
-    const nextWaiter = this.waiters.values().next().value as
-      ((value: HandoffEvent | null) => void) | undefined;
-    if (nextWaiter) {
-      this.waiters.delete(nextWaiter);
-      nextWaiter(evt);
-    } else {
-      const existingIndex = this.queue.findIndex(
-        (queued) => queued.ticketId === evt.ticketId && queued.reason === evt.reason,
-      );
-      if (existingIndex >= 0) {
-        this.queue[existingIndex] = evt;
-      } else {
-        this.queue.push(evt);
-        if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
+  emit(evt: HandoffEvent, options: { notifyOnly?: boolean } = {}): HandoffEvent {
+    const stamped: HandoffEvent = { ...evt, seq: this.nextSeq++ };
+    this.history.push(stamped);
+    if (this.history.length > MAX_QUEUE_SIZE) this.history.shift();
+
+    if (this.waiters.size > 0) {
+      const snapshot = [...this.waiters];
+      this.waiters.clear();
+      for (const waiter of snapshot) {
+        waiter(stamped);
       }
+      return stamped;
     }
+
+    if (options.notifyOnly) {
+      return stamped;
+    }
+
+    const existingIndex = this.queue.findIndex(
+      (queued) => queued.ticketId === stamped.ticketId && queued.reason === stamped.reason,
+    );
+    if (existingIndex >= 0) {
+      this.queue[existingIndex] = stamped;
+    } else {
+      this.queue.push(stamped);
+      if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
+    }
+    return stamped;
   }
 
   clearTicket(ticketId: string): void {
@@ -36,12 +49,24 @@ export class HandoffBus {
     }
   }
 
-  handleWait(req: IncomingMessage, res: ServerResponse, timeoutSec: number): void {
-    if (this.queue.length > 0) {
+  handleWait(
+    req: IncomingMessage,
+    res: ServerResponse,
+    timeoutSec: number,
+    sinceSeq?: number,
+  ): void {
+    if (typeof sinceSeq === 'number' && Number.isFinite(sinceSeq) && sinceSeq > 0) {
+      const next = this.history.find((item) => (item.seq ?? 0) > sinceSeq);
+      if (next) {
+        sendJson(res, 200, next);
+        return;
+      }
+    } else if (this.queue.length > 0) {
       const next = this.queue.shift()!;
       sendJson(res, 200, next);
       return;
     }
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waiter = (evt: HandoffEvent | null): void => {
       clearTimeout(timer);

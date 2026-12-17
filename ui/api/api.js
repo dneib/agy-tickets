@@ -51,11 +51,6 @@ export async function spawnWaveApi() {
     return { ok: true, data: await res.json() };
 }
 
-export async function spawnStackedApi(payload = {}) {
-    const res = await postJson('/api/spawn-stacked', payload);
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
-}
 export async function mergeTicketApi(id) {
     const res = await postJson('/api/merge', { id });
     if (!res.ok) return { ok: false, error: await readErrorMessage(res) };

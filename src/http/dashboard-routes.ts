@@ -50,25 +50,6 @@ export function createDashboardRoutes({
       },
     ],
     [
-      'POST /api/spawn-stacked',
-      async (req, res) => {
-        const body = await readJsonBody(req);
-        sendJson(
-          res,
-          200,
-          await workflow.spawnStacked({
-            maxConcurrency:
-              typeof body['maxConcurrency'] === 'number' ? body['maxConcurrency'] : undefined,
-            ids: Array.isArray(body['ids'])
-              ? body['ids'].filter((x): x is string => typeof x === 'string' && x.trim() !== '')
-              : undefined,
-            category: typeof body['category'] === 'string' ? body['category'] : undefined,
-            ticketId: typeof body['id'] === 'string' ? body['id'] : undefined,
-          }),
-        );
-      },
-    ],
-    [
       'GET /api/review',
       async (_req, res, url) =>
         sendJson(res, 200, await workflow.review(url.searchParams.get('id') ?? '')),
@@ -78,7 +59,9 @@ export function createDashboardRoutes({
       async (req, res) => {
         const body = await readJsonBody(req);
         const id = typeof body['id'] === 'string' ? body['id'] : '';
-        sendJson(res, 200, await workflow.merge(id, body['archive'] !== false));
+        const archive = typeof body['archive'] === 'boolean' ? body['archive'] : undefined;
+        const refill = typeof body['refill'] === 'boolean' ? body['refill'] : undefined;
+        sendJson(res, 200, await workflow.merge(id, { archive, refill }));
       },
     ],
     [
@@ -125,8 +108,16 @@ export function createDashboardRoutes({
     ],
     [
       'GET /api/wait-handoff',
-      (req, res, url) =>
-        handoffBus.handleWait(req, res, Number(url.searchParams.get('timeout') ?? '0')),
+      (req, res, url) => {
+        const sinceRaw = url.searchParams.get('since');
+        const sinceSeq = sinceRaw ? Number(sinceRaw) : undefined;
+        handoffBus.handleWait(
+          req,
+          res,
+          Number(url.searchParams.get('timeout') ?? '0'),
+          sinceSeq,
+        );
+      },
     ],
     [
       'POST /api/finalize',

@@ -44,6 +44,8 @@ function createTempRepo(): { root: string; config: ProjectConfig; cleanup: () =>
     staleMinutes: 10,
     worktreeSetupCommand: '',
     reuseWorktrees: true,
+    autoRefill: false,
+    archiveOnMerge: true,
     verifyCommand: '',
   };
 

@@ -61,9 +61,9 @@ test('caller-ordered ids, active-parent continuation, blocked skipping, concurre
     expect(readFileSync(join(wt1, '.setup-ok'), 'utf8')).toBe('setup-verified');
     expect(ws.mockAg.createAttempts[0]?.prompt).toContain('npm run typecheck && npm test');
 
-    // 2. Call spawn-stacked with caller-supplied out-of-order + duplicate ids (T03, T02, T03, blocked T04)
-    // Should deduplicate, skip blocked T04, respect caller order T03 -> T02, and stack T03 onto active parent T01!
-    const stackRes = await fetch(`${ws.dashboard.url}/api/spawn-stacked`, {
+    // 2. Call spawn-wave with caller-supplied out-of-order + duplicate ids (T03, T02, T03, blocked T04)
+    // Should deduplicate, skip blocked T04 (reporting skip reason), and respect caller order T03 -> T02
+    const waveRes = await fetch(`${ws.dashboard.url}/api/spawn-wave`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -71,36 +71,40 @@ test('caller-ordered ids, active-parent continuation, blocked skipping, concurre
         ids: ['stack-T03-shared', 'stack-T02-api', 'stack-T03-shared', 'stack-T04-blocked'],
       }),
     });
-    expect(stackRes.status).toBe(200);
-    const stackData = (await stackRes.json()) as {
-      spawned: { ticketId: string; stackedOn?: string }[];
+    expect(waveRes.status).toBe(200);
+    const waveData = (await waveRes.json()) as {
+      spawned: { ticketId: string }[];
+      skipped: { ticketId: string; reason: string }[];
     };
-    expect(stackData.spawned.map((s) => s.ticketId)).toEqual(['stack-T03-shared', 'stack-T02-api']);
-    expect(stackData.spawned[0]?.stackedOn).toBe('ticket/stack-T01-schema');
-    expect(stackData.spawned[1]?.stackedOn).toBe('ticket/stack-T03-shared');
-
-    ws.assertBranchAncestor('ticket/stack-T01-schema', 'ticket/stack-T03-shared');
-    ws.assertBranchAncestor('ticket/stack-T03-shared', 'ticket/stack-T02-api');
+    expect(waveData.spawned.map((s) => s.ticketId)).toEqual(['stack-T03-shared', 'stack-T02-api']);
+    expect(waveData.skipped.some((s) => s.ticketId === 'stack-T04-blocked' && s.reason === 'blocked')).toBe(
+      true,
+    );
 
     // Blocked T04 remained in Todo
     await expect(
       page.locator('[data-status-col="todo"] [data-ticket-id="stack-T04-blocked"]'),
     ).toBeVisible();
 
-    // 3. Concurrency cap: 3 active tickets already running -> maxConcurrency=3 spawns 0
+    // 3. Concurrency cap: 3 active tickets already running -> maxConcurrency=3 spawns 0 and reports concurrency skip
     ws.writeTicket(
       'todo',
       'stack-T05-extra',
       '# Stack — T05: Extra\n\n- **Spec:** `docs/specs/stack.md`\n- **Blocked by:** none\n',
     );
-    const cappedRes = await fetch(`${ws.dashboard.url}/api/spawn-stacked`, {
+    const cappedRes = await fetch(`${ws.dashboard.url}/api/spawn-wave`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ maxConcurrency: 3, ids: ['stack-T05-extra'] }),
     });
     expect(cappedRes.status).toBe(200);
-    const cappedData = (await cappedRes.json()) as { spawned: unknown[] };
+    const cappedData = (await cappedRes.json()) as {
+      spawned: unknown[];
+      skipped: { ticketId: string; reason: string }[];
+    };
     expect(cappedData.spawned).toEqual([]);
+    expect(cappedData.skipped[0]?.ticketId).toBe('stack-T05-extra');
+    expect(cappedData.skipped[0]?.reason).toBe('concurrency');
     await expect(
       page.locator('[data-status-col="todo"] [data-ticket-id="stack-T05-extra"]'),
     ).toBeVisible();

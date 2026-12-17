@@ -32,12 +32,14 @@ export interface CliArgs {
   finalizeId?: string;
   abortId?: string;
   reviewId?: string;
+  diff: boolean;
   mergeId?: string;
-  moveId?: string;
+  refill: boolean;
+  moveIds?: string[];
   moveTo?: TicketStatus;
+  logs: boolean;
+  tail?: number;
   spawnWave: boolean;
-  spawnStacked: boolean;
-  category?: string;
   ids?: string[];
   maxConcurrency?: number;
   metrics: boolean;
@@ -53,7 +55,7 @@ export interface CliArgs {
 }
 
 export const CLI_USAGE =
-  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--stop] [--restart] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--move <id> <backlog|todo|in-progress|done>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
+  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--stop] [--restart] [--logs [--tail <n>]] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--move <id1,id2,...> <backlog|todo|in-progress|done>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id> [--diff]] [--merge <id> [--no-archive] [--refill]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
 
 /** Parses CLI flags from process.argv.slice(2). */
 export function parseCliArgs(argv: string[]): CliArgs {
@@ -74,8 +76,10 @@ export function parseCliArgs(argv: string[]): CliArgs {
     port: 4310,
     portExplicit: false,
     ignore: [],
+    diff: false,
+    refill: false,
+    logs: false,
     spawnWave: false,
-    spawnStacked: false,
     metrics: false,
     doctor: false,
     mcp: false,
@@ -139,8 +143,14 @@ export function parseCliArgs(argv: string[]): CliArgs {
       case '--spawn-wave':
         args.spawnWave = true;
         break;
-      case '--spawn-stacked':
-        args.spawnStacked = true;
+      case '--diff':
+        args.diff = true;
+        break;
+      case '--refill':
+        args.refill = true;
+        break;
+      case '--logs':
+        args.logs = true;
         break;
       case '--metrics':
         args.metrics = true;
@@ -191,8 +201,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
         i++;
         break;
       }
-      case '--category':
-        args.category = requireValue('--category', next);
+      case '--tail':
+        args.tail = requirePositiveNumber('--tail', next);
         i++;
         break;
       case '--ignore': {
@@ -239,14 +249,21 @@ export function parseCliArgs(argv: string[]): CliArgs {
         i++;
         break;
       case '--move': {
-        const ticketId = requireValue('--move', next);
+        const rawIds = requireValue('--move', next);
         const targetStatus = requireValue('--move <id> <status>', argv[i + 2]);
         if (!VALID_MOVE_STATUSES.has(targetStatus)) {
           throw new Error(
             `Invalid target status for --move: ${targetStatus} (expected backlog, todo, in-progress, or done)\n${CLI_USAGE}`,
           );
         }
-        args.moveId = ticketId;
+        const ids = rawIds
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+        if (ids.length === 0) {
+          throw new Error(`Missing value for --move\n${CLI_USAGE}`);
+        }
+        args.moveIds = ids;
         args.moveTo = targetStatus as TicketStatus;
         i += 2;
         break;
