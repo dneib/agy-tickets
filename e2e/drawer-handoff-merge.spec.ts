@@ -44,6 +44,15 @@ test('drawer editing, spec preview, stale agent escalation, followups, and manua
 
     await page.click('#drawer-edit-btn');
     await page.fill('#edit-title', 'Idempotent Checkout');
+    // Live SSE broadcast while editing preserves unsaved form value and focus
+    ws.writeTicket(
+      'backlog',
+      'sse-probe-edit',
+      '# Backlog — SSE probe edit\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
+    await expect(page.locator('#backlog-count')).toHaveText('1');
+    await expect(page.locator('#edit-title')).toHaveValue('Idempotent Checkout');
+    await expect(page.locator('#edit-title')).toBeFocused();
     await page.fill('#edit-criteria', 'Handles retries safely\nWrites audit log');
     await page.click('#drawer-edit-form button[type="submit"]');
     await expect(page.locator('#drawer-title')).toHaveText('Idempotent Checkout');
@@ -63,6 +72,15 @@ test('drawer editing, spec preview, stale agent escalation, followups, and manua
     // 4. Send follow-up instruction from drawer after SSE broadcast and review load settle
     await expect(page.locator('#review-box')).toContainText('Clean');
     await page.fill('#followup-input', 'Please add an edge-case unit test');
+    // Live SSE broadcast while typing follow-up preserves input value and focus
+    ws.writeTicket(
+      'backlog',
+      'sse-probe-followup',
+      '# Backlog — SSE probe followup\n\n- **Spec:** none\n- **Blocked by:** none\n',
+    );
+    await expect(page.locator('#backlog-count')).toHaveText('2');
+    await expect(page.locator('#followup-input')).toHaveValue('Please add an edge-case unit test');
+    await expect(page.locator('#followup-input')).toBeFocused();
     await page.click('#drawer-followup-form button[type="submit"]');
     await expect(page.locator('#toast')).toContainText('Sent follow-up');
     expect(ws.mockAg.conversations.get(convId!)?.followups).toEqual([
