@@ -24,12 +24,12 @@ mv docs/tickets/todo/<ticket>.md docs/tickets/in-progress/<ticket>.md
 
 ## 2. Red-Green-Refactor (TDD)
 
-- Write or extend failing test(s) first at the right seam.
+- Write or extend failing **behavioral** test(s) first at the right seam: unit/regression tests for domain logic and bug fixes (beyond trivial arg-parsing), plus E2E/integration tests whenever a user-visible flow, UI interaction, or CLI/API contract changes.
 - Implement the minimal code to pass cleanly, following project conventions (`GEMINI.md` / `AGENTS.md`).
 
 ## 3. Verify & Finish
 
-- Run the host project's verification suite (`verifyCommand` in `agy-tickets.json`, or `just check && just lint && just test`, etc.).
+- Run the host project's verification suite (`verifyCommand` in `agy-tickets.json`, or `just check && just lint && just test`, etc.) **and** every test suite you modified (including E2E/integration suites). Never commit or hand off unexecuted test edits — install missing dev dependencies first or report `blocked`.
 - If sibling tickets sharing the same `Spec:` remain in `docs/tickets/backlog/`, `docs/tickets/todo/`, or `docs/tickets/in-progress/`, move the completed ticket to `done/` and note `- **Implemented in:** \`<commit>\``:
 
 ```bash

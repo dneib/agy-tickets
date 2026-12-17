@@ -26,6 +26,7 @@ docs/tickets/
 - **Keep `done/` ephemeral per spec:** `done/` holds completed blocker tickets only while sibling tickets in the same `Spec:` remain open in `backlog/`, `todo/`, or `in-progress/`. Once the final ticket of a spec completes, remove its completed tickets (`rm` / `agy-tickets --prune`).
 - **Vertical slices over horizontal layers:** Each ticket should be one runnable, verifiable slice sized for a single fresh agent session.
 - **Explicit dependencies:** Record `Blocked by:` referencing exact blocker ticket IDs (`none` or `<slug>-T01-<short-title>`).
+- **Name the test seam up front:** Every ticket's `Acceptance Criteria` should state the behavioral unit/regression test(s) to add — and an E2E/integration test whenever a user-visible flow, UI interaction, or CLI/API contract changes.
 
 ## Output Format (`docs/tickets/todo/<slug>-T01-<short-title>.md`)
 
@@ -39,5 +40,6 @@ docs/tickets/
 ## Acceptance Criteria
 
 - <Concrete observable behavior>
-- Project quality gates / tests pass (`agy-tickets.json` `verifyCommand` if configured)
+- Failing-before-fix unit/regression test(s) added (plus E2E/integration test if user-visible flow or contract changed)
+- Project quality gates and all affected test suites pass (`agy-tickets.json` `verifyCommand` if configured)
 ```

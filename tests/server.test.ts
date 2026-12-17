@@ -637,7 +637,8 @@ void test('HandoffBus broadcasts to all waiters with seq cursor, and merge suppo
         body: JSON.stringify({ id: 'bus-T01-first', commit: 'HEAD', summary: 'Ready' }),
       });
       assert.equal(hoRes.status, 200);
-      const [ev1, ev2] = (await Promise.all([(await w1).json(), (await w2).json()])) as [
+      const [r1, r2] = await Promise.all([w1, w2]);
+      const [ev1, ev2] = (await Promise.all([r1.json(), r2.json()])) as [
         HandoffEvent,
         HandoffEvent,
       ];

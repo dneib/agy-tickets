@@ -34,3 +34,8 @@
     - For `reason=blocked`, report the blocker to the user, send guidance via `POST /api/followup`, or reset with `--abort <id>`, then re-arm `--wait`.
     - For `reason=stale`, inspect the worktree (`--review <id>`), send a follow-up prompt via `POST /api/followup` (or MCP `send_followup`), or reset with `--abort <id>`, then re-arm `--wait`.
 - Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.
+
+## Developing `agy-tickets`
+
+- Write behavioral regression tests first (unit tests in `tests/`, E2E in `e2e/` for UI/CLI/MCP changes).
+- Run `npm run typecheck && npm run lint && npm run test:all` before committing (run `npm ci` first if `node_modules` is missing; never commit unexecuted E2E edits).
