@@ -8,19 +8,20 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 - **Unified reactive loop (`--wait` / `--wait-handoff`):** Follows the dashboard UI's `Auto-spawn` toggle using unlimited long-polling (`node:http`). When `Auto-spawn` is **Off**, dragging a ticket to `In Progress` wakes the listener with `CLAIM <id>: <title>`; when **On**, it spawns an isolated worktree agent and waits for explicit handoff or stale escalation (`HANDOFF <id> ... reason=handoff|blocked|stale`).
 - **Worktree orchestration & safety:**
   - **Scope conflict detection:** Highlights overlapping `Scope:` paths/directories/globs across `in-progress` tickets (`Conflict: <keys>`).
-  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency`.
-  - **Per-ticket `Model:` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`) and tier aliases (`flash_lite`, `flash`, `pro`), with automatic fallback retries on quota/429 errors.
+  - **Wave spawning (`--spawn-wave`):** Fans out unblocked, non-conflicting `todo` tickets up to `maxConcurrency` (optionally scoped with `--ids`).
+  - **Stacked spawning (`--spawn-stacked`):** Spawns related `todo` tickets sequentially with each branch stacked on its predecessor (or an active `in-progress` parent), selectable by `--ids`, `--category`, or largest spec/scope group.
+  - **Per-ticket `Model:` & quota fallback:** Supports Gemini 4 models (`gemini-4-hydrogen-{low,medium,high}`, `gemini-4-neon-{medium,high}`, `gemini-4-carbon-{medium,high}`, `gemini-4-argon`), tier aliases (`flash_lite`, `flash`, `pro`), and custom model IDs, with automatic fallback retries on quota/429 errors.
   - **Observational turn polling:** Polls `GetConversation` for `Agent: Working` / `Agent: Idle <N>m` badges without auto-completing on `RUN_STATE_IDLE` (since Antigravity turns become idle while background tasks are still running).
-  - **Pre-handoff guard & merge review:** Rejects `ready` handoffs on dirty or zero-commit worktrees with structured JSON details (HTTP `409` `{ error, review }`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, sends follow-up instructions via `POST /api/followup` (or the ticket drawer), and merges/cleans up/archives in one step via `--merge`.
+  - **Pre-handoff guard, merge review, & abort/reset:** Rejects `ready` handoffs on dirty or zero-commit worktrees with structured JSON details (HTTP `409` `{ error, review }`, overridable with `--force`), previews `git merge-tree --write-tree` + `diffStat` via `--review`, sends follow-up instructions via `POST /api/followup` (or the ticket drawer), merges/cleans up/archives in one step via `--merge`, and scraps/resets an `in-progress` ticket back to `todo/` via `--abort`.
 - **Fresh-context spec review (`--review-spec`):** Spawns a single read-only Antigravity conversation to audit a spec and write `docs/specs/<slug>.review.md` before ticket slicing.
-- **Built-in stdio MCP server (`--mcp`):** Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup` over newline-delimited JSON-RPC 2.0.
-- **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`, `graph`) live in separate component folders with their own HTML, CSS, and JS files.
-- **Click-based dashboard controls:** Board, list, backlog, graph, command palette, inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
+- **Built-in stdio MCP server (`--mcp`):** Optional JSON-RPC 2.0 server meant to be registered in Antigravity's MCP configuration. Exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `spawn_stacked`, `merge_ticket`, and `send_followup`.
+- **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`) live in separate component folders with their own HTML, CSS, and JS files.
+- **Click-based dashboard controls:** Board (with drag-and-drop), list, backlog, command palette (`Ctrl+K` / `Cmd+K`), inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
 ## Quickstart (Git Submodule)
 
 ```bash
-git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
+git submodule add [https://github.com/dneib/agy-tickets.git](https://github.com/dneib/agy-tickets.git) tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
 node tools/agy-tickets/src/cli.ts --doctor
 ```
@@ -55,7 +56,9 @@ agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [
             [--wait | --wait-handoff [--timeout <s>]]
             [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]]
             [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]]
-            [--spawn-wave [--max-concurrency <n>]]
+            [--abort <id> [--no-archive]]
+            [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]]
+            [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]]
             [--wait-claim [--ignore a,b] [--timeout <s>]]
             [--auto-spawn] [--model <id>] [--worktree-dir <dir>]
             [--quiet] [--json]
@@ -65,20 +68,29 @@ agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [
 
 ## Agent Usage
 
-Launch the dashboard daemon from an **Antigravity agent shell** so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID` are inherited. See [AGENTS.md](AGENTS.md) and [skills/ticket-board/SKILL.md](skills/ticket-board/SKILL.md) for the `--status` / `--auto-spawn` / `--wait` / `--merge` loop.
+Launch the dashboard daemon from an **Antigravity agent shell** so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID` are inherited. See [AGENTS.md](AGENTS.md) and [skills/ticket-board/SKILL.md](skills/ticket-board/SKILL.md) for the `--status` / `--auto-spawn` / `--wait` / `--merge` / `--abort` loop.
 
-## Tests
+## Tests & Quality Checks
 
-```bash
-npm test
-```
-
-The project uses TypeScript 7.0 as a development-only tool for strict typechecking. Runtime usage still requires no `node_modules` or build step:
+Runtime usage requires no `node_modules` or build step. Development checks (TypeScript 7.0, oxlint, Prettier, unit tests, and Playwright E2E tests) can be run via:
 
 ```bash
 npm install
-npx tsc --noEmit
+npm run typecheck
+npm run lint
+npm test
+npm run test:e2e
+npm run test:all
 ```
+
+## Release TODOs (npm)
+
+- [ ] **Align `package.json` `bin`, `files`, and build scripts:** Currently `package.json` points `bin.agy-tickets` to `src/cli.js` and runs `tsc -p tsconfig.build.json` in `prepack`, neither of which exists. Choose one approach:
+  - **Option A — Zero-build (recommended for Node `>= 22.18`):** Point `bin.agy-tickets` to `src/cli.ts`, replace `src/cli.js` and `dist` in `files` with `src`, and remove the `build` / `prepack` scripts.
+  - **Option B — Compiled `dist/`:** Add `tsconfig.build.json` (`noEmit: false`, `outDir: "dist"`, `rewriteRelativeImportExtensions: true`), point `bin.agy-tickets` to `dist/cli.js`, and remove `src/cli.js` from `files`.
+- [ ] **Verify packed tarball and asset resolution:** Run `npm pack`, install the generated `.tgz` into a fresh temporary git repository, and run `npx agy-tickets --init` and `npx agy-tickets --doctor` to verify `skills/` (`src/cli/init.ts`) and `ui/` (`src/http/utils.ts`) resolve cleanly from `node_modules/agy-tickets/`.
+- [ ] **Verify CLI executable permissions:** Confirm the `bin` entrypoint keeps `#!/usr/bin/env node` and executable permissions inside the packed tarball.
+- [ ] **Document npm installation:** Add `npm install -D agy-tickets` / `npx agy-tickets --init` instructions to this README and remove this TODO section once published.
 
 ## License
 
