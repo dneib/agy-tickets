@@ -25,9 +25,7 @@ export function renderDrawer({
     const sameTicket = bodyEl.dataset.ticketId === ticket.id;
     const prevFocus = document.activeElement;
     const prevFocusId =
-        sameTicket && prevFocus && bodyEl.contains(prevFocus) && prevFocus.id
-            ? prevFocus.id
-            : null;
+        sameTicket && prevFocus && bodyEl.contains(prevFocus) && prevFocus.id ? prevFocus.id : null;
     const prevSelection =
         prevFocusId &&
         typeof prevFocus.selectionStart === 'number' &&
