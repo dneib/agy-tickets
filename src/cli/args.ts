@@ -19,6 +19,7 @@ export interface CliArgs {
   root?: string;
   handoffId?: string;
   finalizeId?: string;
+  abortId?: string;
   reviewId?: string;
   mergeId?: string;
   spawnWave: boolean;
@@ -39,7 +40,7 @@ export interface CliArgs {
 }
 
 export const CLI_USAGE =
-  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
+  'Usage: agy-tickets [--port <n>] [--root <dir>] [--init] [--once] [--prune] [--status] [--doctor] [--metrics] [--mcp] [--open] [--review-spec <path>] [--wait | --wait-handoff [--timeout <s>]] [--handoff <id> [--commit <hash>] [--summary <text>] [--blocked] [--force]] [--review <id>] [--merge <id> [--no-archive]] [--finalize <id> [--no-archive]] [--abort <id> [--no-archive]] [--spawn-wave [--max-concurrency <n>] [--ids a,b,c]] [--spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]] [--wait-claim [--ignore a,b] [--timeout <s>]] [--auto-spawn] [--model <id>] [--worktree-dir <dir>] [--quiet] [--json]';
 
 /** Parses CLI flags from process.argv.slice(2). */
 export function parseCliArgs(argv: string[]): CliArgs {
@@ -202,6 +203,10 @@ export function parseCliArgs(argv: string[]): CliArgs {
         break;
       case '--finalize':
         args.finalizeId = requireValue('--finalize', next);
+        i++;
+        break;
+      case '--abort':
+        args.abortId = requireValue('--abort', next);
         i++;
         break;
       case '--review':

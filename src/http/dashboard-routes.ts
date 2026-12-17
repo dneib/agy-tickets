@@ -137,6 +137,14 @@ export function createDashboardRoutes({
       },
     ],
     [
+      'POST /api/abort',
+      async (req, res) => {
+        const body = await readJsonBody(req);
+        const id = typeof body['id'] === 'string' ? body['id'] : '';
+        sendJson(res, 200, await workflow.abort(id, body['archive'] !== false));
+      },
+    ],
+    [
       'POST /api/config',
       async (req, res) => {
         const body = await readJsonBody(req);

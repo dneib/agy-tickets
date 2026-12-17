@@ -237,3 +237,51 @@ export function mergeAndCleanupWorktree(
     };
   });
 }
+
+/** Force-removes a ticket's worktree and deletes its branch (even if unmerged). */
+export function cleanupTicketWorktree(
+  config: ProjectConfig,
+  ticketId: string,
+): Promise<{ removedWorktree: boolean; removedBranch: boolean; warning?: string }> {
+  if (!SAFE_ID_RE.test(ticketId)) {
+    return Promise.reject(new Error(`Invalid ticket id: ${ticketId}`));
+  }
+  return withRepoLock(config.repoRoot, async () => {
+    const branch = `${config.branchPrefix}${ticketId}`;
+    const worktreePath = join(config.worktreesDir, ticketId);
+    const warnings: string[] = [];
+    let removedWorktree = false;
+    let removedBranch = false;
+
+    if (existsSync(worktreePath)) {
+      try {
+        await runGit(config.repoRoot, ['worktree', 'remove', '--force', worktreePath]);
+        removedWorktree = true;
+      } catch (err) {
+        warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+      }
+    }
+
+    let branchExists = false;
+    try {
+      await runGit(config.repoRoot, ['rev-parse', '--verify', `refs/heads/${branch}`]);
+      branchExists = true;
+    } catch {
+      branchExists = false;
+    }
+    if (branchExists) {
+      try {
+        await runGit(config.repoRoot, ['branch', '-D', branch]);
+        removedBranch = true;
+      } catch (err) {
+        warnings.push(`branch delete: ${formatExecError(err, 'failed')}`);
+      }
+    }
+
+    return {
+      removedWorktree,
+      removedBranch,
+      ...(warnings.length > 0 ? { warning: warnings.join('; ') } : {}),
+    };
+  });
+}

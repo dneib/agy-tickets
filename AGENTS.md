@@ -5,8 +5,20 @@
 - Always start the dashboard daemon from an **Antigravity agent shell** (`IsDaemon: true`) so it inherits `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, and `ANTIGRAVITY_CONVERSATION_ID`.
 - Check whether a server is already running first:
   `node tools/agy-tickets/src/cli.ts --status` (or `just tickets --status`)
+- Verify environment, git `merge-tree`, and daemon health:
+  `node tools/agy-tickets/src/cli.ts --doctor --json`
 - Start with worktree auto-spawning enabled:
   `node tools/agy-tickets/src/cli.ts --auto-spawn` (or `just tickets --auto-spawn`)
+
+## Orchestration Commands
+
+- **Spec audit (read-only):** `node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md`
+- **Parallel non-conflicting wave:** `node tools/agy-tickets/src/cli.ts --spawn-wave [--max-concurrency <n>] [--ids a,b,c]`
+- **Sequential stacked branches:** `node tools/agy-tickets/src/cli.ts --spawn-stacked [--max-concurrency <n>] [--category <value>] [--ids a,b,c]`
+- **Inspect worktree / mergeability:** `node tools/agy-tickets/src/cli.ts --review <id>`
+- **One-step merge, cleanup, & archive:** `node tools/agy-tickets/src/cli.ts --merge <id> [--no-archive]`
+- **Abort / reset an in-progress ticket:** `node tools/agy-tickets/src/cli.ts --abort <id> [--no-archive]` (archives conversation, force-removes worktree & branch, clears runtime state, and returns ticket to `todo/`)
+- **Cycle-time telemetry:** `node tools/agy-tickets/src/cli.ts --metrics --json`
 
 ## Unified Reactive Loop
 
@@ -16,5 +28,6 @@
   - **`CLAIM <id>: <title>`** (`Auto-spawn: Off`): implement the ticket directly in the current session, then re-arm `--wait`.
   - **`HANDOFF <id> branch=... worktree=... commit=... reason=handoff|blocked|stale`**:
     - For `reason=handoff`, review the commit in the worktree (`--review <id>`), merge & clean up in one step (`--merge <id>`), or finalize manually (`--finalize <id>`), then re-arm `--wait`.
-    - For `reason=stale`, inspect the worktree (`--review <id>`) or send a follow-up prompt via `POST /api/followup` (or MCP `send_followup`), then re-arm `--wait`.
-- Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.
+    - For `reason=blocked`, report the blocker to the user, send guidance via `POST /api/followup`, or reset with `--abort <id>`, then re-arm `--wait`.
+    - For `reason=stale`, inspect the worktree (`--review <id>`), send a follow-up prompt via `POST /api/followup` (or MCP `send_followup`), or reset with `--abort <id>`, then re-arm `--wait`.
+- Optional native MCP mode: `node tools/agy-tickets/src/cli.ts --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `spawn_stacked`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.

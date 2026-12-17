@@ -51,6 +51,17 @@ export async function runFinalize(args: ParsedCliArgs, client: TicketClient): Pr
   }
 }
 
+export async function runAbort(args: ParsedCliArgs, client: TicketClient): Promise<void> {
+  const data = await client.abort(args.abortId!, !args.noArchive);
+  if (args.json) {
+    console.log(JSON.stringify({ id: args.abortId, aborted: data.aborted }, null, 2));
+  } else {
+    console.log(
+      `ABORTED ${args.abortId} worktreeRemoved=${Boolean(data.aborted?.removedWorktree)} branchRemoved=${Boolean(data.aborted?.removedBranch)}`,
+    );
+  }
+}
+
 export async function runWaitHandoff(args: ParsedCliArgs, client: TicketClient): Promise<void> {
   const evt = await client.waitHandoff(args.timeout);
   if (!evt) {

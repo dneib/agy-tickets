@@ -71,6 +71,16 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'abort_ticket',
+    description:
+      'Archive conversation, remove worktree and branch, clear runtime state, and return an in-progress ticket to todo.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, archive: { type: 'boolean' } },
+      required: ['id'],
+    },
+  },
+  {
     name: 'spawn_ticket',
     description: 'Create an isolated git worktree and spawn an Antigravity worker for a ticket.',
     inputSchema: {
@@ -193,6 +203,8 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   },
   finalize_ticket: async (client, args) =>
     textResult(await client.finalize(readString(args, 'id'), readBoolean(args, 'archive', true))),
+  abort_ticket: async (client, args) =>
+    textResult(await client.abort(readString(args, 'id'), readBoolean(args, 'archive', true))),
   spawn_ticket: async (client, args) =>
     textResult(await client.spawn(readString(args, 'id'), readOptionalString(args, 'model'))),
   spawn_wave: async (client, args) =>

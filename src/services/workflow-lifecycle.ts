@@ -2,7 +2,11 @@ import { archiveConversation } from '../antigravity.ts';
 import { ServiceError } from '../errors.ts';
 import { appendMetric } from '../metrics.ts';
 import type { DashboardSnapshot, HandoffEvent } from '../types.ts';
-import { inspectTicketWorktree, mergeAndCleanupWorktree } from '../worktree.ts';
+import {
+  cleanupTicketWorktree,
+  inspectTicketWorktree,
+  mergeAndCleanupWorktree,
+} from '../worktree.ts';
 import type { HandoffInput, WorkflowContext } from './workflow.types.ts';
 import { computeDurationMs, requireTicket } from './workflow.util.ts';
 
@@ -137,5 +141,43 @@ export class WorkflowLifecycleService {
     const snapshot = await this.context.buildSnapshot(false);
     void this.context.broadcast();
     return { ...snapshot, pruned };
+  }
+
+  async abort(
+    id: string,
+    shouldArchive = true,
+  ): Promise<
+    DashboardSnapshot & {
+      aborted: {
+        ticketId: string;
+        removedWorktree: boolean;
+        removedBranch: boolean;
+        warning?: string;
+      };
+    }
+  > {
+    const ticket = requireTicket(this.context.store, id);
+    const ag = this.context.currentAgConfig();
+    if (shouldArchive && ticket.conversationId && ag) {
+      await archiveConversation(ag, ticket.conversationId);
+    }
+    const cleanup = await cleanupTicketWorktree(this.context.config, ticket.id);
+    this.context.knownInProgress.delete(ticket.id);
+    this.context.tracker.clearTicketState(ticket.id, ticket.conversationId);
+    this.context.store.deleteTicketRuntime(ticket.id);
+    if (ticket.status === 'in-progress') {
+      this.context.store.move(ticket.id, 'todo', false);
+    }
+    this.context.logger.log('ticket.abort', {
+      ticket: id,
+      removedWorktree: cleanup.removedWorktree,
+      removedBranch: cleanup.removedBranch,
+    });
+    if (cleanup.warning) {
+      this.context.logger.log('ticket.abort.warning', { ticket: id, warning: cleanup.warning });
+    }
+    const snapshot = await this.context.buildSnapshot(false);
+    void this.context.broadcast();
+    return { ...snapshot, aborted: { ticketId: ticket.id, ...cleanup } };
   }
 }

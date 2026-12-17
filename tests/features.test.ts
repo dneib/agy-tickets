@@ -268,7 +268,7 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
         { config, port: handle.port },
       );
       assert.ok(mcpTools);
-      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 11);
+      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 12);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',
@@ -311,6 +311,16 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
       );
       assert.ok(mcpFollowup);
       assert.equal((mcpFollowup['result'] as { isError?: boolean }).isError, undefined);
+
+      // CLI --abort archives conversation, removes worktree/branch, clears runtime state, and returns ticket to todo
+      const { stdout: abortOut } = await execFileAsync(
+        'node',
+        [join(repoCwd, 'src', 'cli.ts'), '--abort', 'wave-T03-beta', '--port', String(handle.port)],
+        { cwd: repoDir, encoding: 'utf8' },
+      );
+      assert.match(abortOut, /ABORTED wave-T03-beta worktreeRemoved=true branchRemoved=true/);
+      assert.equal(existsSync(join(worktreesDir, 'wave-T03-beta')), false);
+      assert.equal(existsSync(join(ticketsRoot, 'todo', 'wave-T03-beta.md')), true);
     } finally {
       await handle.close();
     }
