@@ -219,9 +219,10 @@ async function moveTicket(id, to) {
     }
 }
 async function spawnAgent(id, modelOverride) {
-    const snap = await spawnAgentApi(id, modelOverride);
-    if (snap.tickets) render(snap);
-    if (snap.spawn) {
+    const result = await spawnAgentApi(id, modelOverride);
+    const snap = result.data;
+    if (snap && snap.tickets) render(snap);
+    if (snap && snap.spawn) {
         const retryAction =
             !snap.spawn.ok && snap.spawn.fallbackSuggested
                 ? {
@@ -239,6 +240,8 @@ async function spawnAgent(id, modelOverride) {
             !snap.spawn.ok,
             retryAction,
         );
+    } else if (!result.ok) {
+        showToast('Spawn failed: ' + (result.error ?? 'Unknown error'), true);
     }
 }
 async function spawnWave() {
