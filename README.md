@@ -94,6 +94,10 @@ npm run test:all
 - [ ] **Verify CLI executable permissions:** Confirm `dist/cli.js` keeps `#!/usr/bin/env node` and executable permissions inside the packed tarball.
 - [ ] **Document npm installation:** Add `npm install -D agy-tickets` / `npx agy-tickets --init` (and `npx agy-tickets --mcp` for MCP config) to this README and remove this TODO section once published.
 
+## Disclaimer
+
+`agy-tickets` is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Google or the Antigravity team. Worktree auto-spawning and agent turn polling rely on Antigravity's local session environment variables and internal `ConversationService` RPCs, which are undocumented and may change across Antigravity releases.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE). Adapted Matt Pocock
