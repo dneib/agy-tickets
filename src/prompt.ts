@@ -43,11 +43,12 @@ export function buildTicketPrompt(
     } catch {
       // Keep default port
     }
+    const runtime = 'bun' in process.versions ? 'bun' : 'node';
     lines.push(
       `- When all checks pass and your commit is ready for the spawner to review, merge, and clean up, notify the dashboard:`,
-      `  \`node ${cliPath} --handoff ${ticket.id} --port ${port} --commit <short-hash> --summary "<short summary>"\``,
+      `  \`${runtime} ${cliPath} --handoff ${ticket.id} --port ${port} --commit <short-hash> --summary "<short summary>"\``,
       `- If you hit a blocker and cannot proceed, report it instead of leaving the ticket silent:`,
-      `  \`node ${cliPath} --handoff ${ticket.id} --port ${port} --blocked --summary "<blocker reason>"\``,
+      `  \`${runtime} ${cliPath} --handoff ${ticket.id} --port ${port} --blocked --summary "<blocker reason>"\``,
     );
   }
   return lines.join('\n');
