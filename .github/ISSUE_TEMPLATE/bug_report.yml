@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in agy-tickets
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug. Please fill out the sections below.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands, UI actions, or configuration needed to reproduce the issue.
+      placeholder: |
+        1. Run `npx agy-tickets --doctor`
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation method
+      options:
+        - npm (`npx agy-tickets` / `node_modules`)
+        - Git submodule (`node tools/agy-tickets/src/cli.ts`)
+        - Local clone (`node src/cli.ts`)
+    validations:
+      required: true
+  - type: input
+    id: node_version
+    attributes:
+      label: Node.js version
+      description: Output of `node -v` (requires `>= 22.18.0`).
+      placeholder: v22.18.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating System
+      placeholder: Linux / macOS / Windows (WSL2)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or output
+      description: Paste any CLI output, daemon logs (`--logs`), or browser console errors.
+      render: shell
