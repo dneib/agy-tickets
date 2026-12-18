@@ -1,13 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { archiveConversation, pinConversation } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { ServiceError } from '../errors.ts';
 import type { HandoffBus } from '../http/handoff-bus.ts';
 import type { SseHub } from '../http/sse.ts';
 import type { Logger } from '../logger.ts';
 import { scopesOverlap, updateTicketEditableFields } from '../markdown.ts';
-import { appendMetric } from '../metrics.ts';
 import { readSpecDocument, TicketStore } from '../store.ts';
 import {
   SAFE_ID_RE,
@@ -22,13 +20,19 @@ import {
   type WaveSkip,
   type WorktreeReview,
 } from '../types.ts';
-import {
-  cleanupTicketWorktree,
-  inspectTicketWorktree,
-  mergeAndCleanupWorktree,
-} from '../worktree.ts';
 import type { AgentTracker } from './agent-tracker.ts';
+import {
+  abortTicketLifecycle,
+  finalizeTicketLifecycle,
+  mergeTicketBranch,
+  recordTicketHandoff,
+  reviewTicketWorktree,
+  type HandoffInput,
+  type LifecycleContext,
+} from './lifecycle.ts';
 import { spawnReadyWave, spawnTicketAgent } from './spawner.ts';
+
+export type { HandoffInput };
 
 export interface WorkflowOptions {
   config: ProjectConfig;
@@ -50,23 +54,9 @@ export interface TicketUpdatePatch {
   criteria?: string[];
 }
 
-export interface HandoffInput {
-  id: string;
-  commit: string;
-  summary: string;
-  status: 'ready' | 'blocked';
-  force: boolean;
-}
-
 export interface WorkflowConfigPatch {
   autoSpawn?: boolean;
   model?: string;
-}
-
-function computeDurationMs(spawnedAt: string): number | undefined {
-  if (!spawnedAt) return undefined;
-  const durationMs = Math.max(0, Date.now() - Date.parse(spawnedAt));
-  return Number.isNaN(durationMs) ? undefined : durationMs;
 }
 
 /** Coordinates ticket state transitions, handoffs, merges, and SSE broadcasts. */
@@ -111,17 +101,19 @@ export class WorkflowService {
     return ticket;
   }
 
-  private async finishConversation(
-    conversationId: string | undefined,
-    shouldArchive: boolean,
-  ): Promise<void> {
-    const ag = this.currentAgConfig();
-    if (!conversationId || !ag) return;
-    if (shouldArchive) {
-      await archiveConversation(ag, conversationId);
-    } else {
-      await pinConversation(ag, conversationId, false);
-    }
+  private lifecycleContext(): LifecycleContext {
+    return {
+      config: this.config,
+      store: this.store,
+      tracker: this.tracker,
+      handoffBus: this.handoffBus,
+      logger: this.logger,
+      knownInProgress: this.knownInProgress,
+      currentAgConfig: () => this.currentAgConfig(),
+      requireTicket: (id) => this.requireTicket(id),
+      emitTicketEvent: (ticket, reason, overrides) =>
+        this.emitTicketEvent(ticket, reason, overrides),
+    };
   }
 
   setDashboardUrl(url: string): void {
@@ -400,20 +392,7 @@ export class WorkflowService {
   }
 
   async review(id: string): Promise<WorktreeReview> {
-    if (!id || !SAFE_ID_RE.test(id)) {
-      throw new ServiceError(400, 'Invalid ticket id');
-    }
-    const review = await inspectTicketWorktree(this.config, id);
-    if (!review.exists) {
-      const ticket = this.store.scan().tickets.find((item) => item.id === id);
-      if (ticket?.handoff === 'merged') {
-        return {
-          ...review,
-          mergeError: `Ticket already merged${ticket.implementedIn ? ` (${ticket.implementedIn})` : ''}`,
-        };
-      }
-    }
-    return review;
+    return reviewTicketWorktree(this.lifecycleContext(), id);
   }
 
   async merge(
@@ -447,48 +426,7 @@ export class WorkflowService {
       typeof options === 'object' && options?.refill !== undefined
         ? options.refill
         : this.config.autoRefill && this.autoSpawn;
-    const ticket = this.requireTicket(id);
-    if (ticket.handoff === 'merged') {
-      throw new ServiceError(
-        409,
-        `Ticket ${ticket.id} is already merged${ticket.implementedIn ? ` (${ticket.implementedIn})` : ''}`,
-      );
-    }
-    const merged = await mergeAndCleanupWorktree(this.config, id);
-    if (!merged.ok) {
-      throw new ServiceError(409, merged.error);
-    }
-    await this.finishConversation(ticket.conversationId, shouldArchive);
-    this.store.updateTicketRuntime(ticket.id, {
-      implementedIn: merged.commit,
-      handoff: 'merged',
-      staleAlertedAt: '',
-    });
-    this.knownInProgress.delete(ticket.id);
-    this.tracker.clearTicketState(ticket.id, ticket.conversationId);
-    this.handoffBus.clearTicket(ticket.id);
-    this.emitTicketEvent(ticket, 'merged', {
-      commit: merged.commit,
-      summary: 'Merged into base branch',
-      notifyOnly: true,
-    });
-    if (ticket.status !== 'done') {
-      this.store.move(ticket.id, 'done', false);
-    }
-    const pruned = this.store.pruneCompleted({ skipActiveWorktrees: true });
-    const durationMs = computeDurationMs(ticket.spawnedAt);
-    appendMetric(this.config.ticketsRoot, {
-      ts: new Date().toISOString(),
-      event: 'merge',
-      ticketId: ticket.id,
-      model: ticket.model || undefined,
-      commit: merged.commit,
-      ...(durationMs !== undefined ? { durationMs } : {}),
-    });
-    this.logger.log('ticket.merge', { ticket: id, commit: merged.commit, pruned: pruned.length });
-    if (merged.warning) {
-      this.logger.log('ticket.merge.warning', { ticket: id, warning: merged.warning });
-    }
+    const { merged, pruned } = await mergeTicketBranch(this.lifecycleContext(), id, shouldArchive);
     let refilled: SpawnResult[] | undefined;
     if (shouldRefill) {
       const wave = await this.spawnWave();
@@ -516,74 +454,14 @@ export class WorkflowService {
   }
 
   async handoff(input: HandoffInput): Promise<DashboardSnapshot & { handoff: HandoffEvent }> {
-    const ticket = this.requireTicket(input.id);
-    if (ticket.handoff === 'merged') {
-      throw new ServiceError(409, `Ticket ${ticket.id} is already merged`);
-    }
-    if (input.status === 'ready' && ticket.worktree && !input.force) {
-      const review = await inspectTicketWorktree(this.config, ticket.id);
-      if (review.exists && (!review.clean || review.aheadCount === 0)) {
-        const reason = !review.clean
-          ? `Worktree has ${review.dirtyFiles.length} uncommitted change(s) — commit first or pass force`
-          : `Branch ${review.branch} has no commits ahead of ${review.baseBranch} — commit first or pass force`;
-        throw new ServiceError(409, reason, { review });
-      }
-    }
-    this.store.updateTicketRuntime(ticket.id, {
-      ...(input.status === 'ready' && input.commit ? { implementedIn: input.commit } : {}),
-      handoff: input.status,
-    });
-    if (input.status === 'ready' && ticket.status !== 'done') {
-      this.knownInProgress.delete(ticket.id);
-      this.store.move(ticket.id, 'done', true);
-    }
-    const durationMs = computeDurationMs(ticket.spawnedAt);
-    appendMetric(this.config.ticketsRoot, {
-      ts: new Date().toISOString(),
-      event: input.status === 'blocked' ? 'blocked' : 'handoff',
-      ticketId: ticket.id,
-      model: ticket.model || undefined,
-      commit: input.commit || ticket.implementedIn || undefined,
-      ...(durationMs !== undefined ? { durationMs } : {}),
-    });
-    const handoff = this.emitTicketEvent(
-      ticket,
-      input.status === 'blocked' ? 'blocked' : 'handoff',
-      {
-        commit: input.commit || ticket.implementedIn,
-        summary:
-          input.summary ||
-          (input.status === 'blocked'
-            ? 'Agent reported a blocker'
-            : 'Ready for spawner review and merge'),
-      },
-    );
+    const handoff = await recordTicketHandoff(this.lifecycleContext(), input);
     const snapshot = await this.buildSnapshot(false);
     void this.broadcast();
     return { ...snapshot, handoff };
   }
 
   async finalize(id: string, archive?: boolean): Promise<DashboardSnapshot & { pruned: string[] }> {
-    const shouldArchive = archive ?? this.config.archiveOnMerge;
-    const ticket = this.requireTicket(id);
-    await this.finishConversation(ticket.conversationId, shouldArchive);
-    this.store.updateTicketRuntime(ticket.id, { handoff: 'merged', staleAlertedAt: '' });
-    this.knownInProgress.delete(ticket.id);
-    this.tracker.clearTicketState(ticket.id, ticket.conversationId);
-    this.handoffBus.clearTicket(ticket.id);
-    if (ticket.status !== 'done') {
-      this.store.move(ticket.id, 'done', false);
-    }
-    const pruned = this.store.pruneCompleted({ skipActiveWorktrees: true });
-    const durationMs = computeDurationMs(ticket.spawnedAt);
-    appendMetric(this.config.ticketsRoot, {
-      ts: new Date().toISOString(),
-      event: 'finalize',
-      ticketId: ticket.id,
-      model: ticket.model || undefined,
-      ...(durationMs !== undefined ? { durationMs } : {}),
-    });
-    this.logger.log('ticket.finalize', { ticket: id, pruned: pruned.length });
+    const pruned = await finalizeTicketLifecycle(this.lifecycleContext(), id, archive);
     const snapshot = await this.buildSnapshot(false);
     void this.broadcast();
     return { ...snapshot, pruned };
@@ -602,32 +480,10 @@ export class WorkflowService {
       };
     }
   > {
-    const shouldArchive = archive ?? this.config.archiveOnMerge;
-    const ticket = this.requireTicket(id);
-    await this.finishConversation(ticket.conversationId, shouldArchive);
-    const cleanup = await cleanupTicketWorktree(this.config, ticket.id);
-    this.knownInProgress.delete(ticket.id);
-    this.tracker.clearTicketState(ticket.id, ticket.conversationId);
-    this.handoffBus.clearTicket(ticket.id);
-    this.emitTicketEvent(ticket, 'aborted', {
-      summary: 'Ticket aborted and returned to todo',
-      notifyOnly: true,
-    });
-    this.store.deleteTicketRuntime(ticket.id);
-    if (ticket.status === 'in-progress') {
-      this.store.move(ticket.id, 'todo', false);
-    }
-    this.logger.log('ticket.abort', {
-      ticket: id,
-      removedWorktree: cleanup.removedWorktree,
-      removedBranch: cleanup.removedBranch,
-    });
-    if (cleanup.warning) {
-      this.logger.log('ticket.abort.warning', { ticket: id, warning: cleanup.warning });
-    }
+    const aborted = await abortTicketLifecycle(this.lifecycleContext(), id, archive);
     const snapshot = await this.buildSnapshot(false);
     void this.broadcast();
-    return { ...snapshot, aborted: { ticketId: ticket.id, ...cleanup } };
+    return { ...snapshot, aborted };
   }
 
   async updateConfig(patch: WorkflowConfigPatch): Promise<DashboardSnapshot> {

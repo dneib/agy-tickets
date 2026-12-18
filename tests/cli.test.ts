@@ -372,15 +372,22 @@ void test('--logs --tail, --review --diff, and --stop against a live daemon proc
     execFileSync('git', ['add', 'hello.txt'], { cwd: wtPath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat: add hello file'], { cwd: wtPath, stdio: 'ignore' });
 
+    const port = 49993;
     const { stdout: reviewDiffOut } = await execFileAsync(
       'node',
-      [join(repoCwd, 'src', 'cli.ts'), '--review', 'demo-T01-diff', '--diff'],
+      [
+        join(repoCwd, 'src', 'cli.ts'),
+        '--review',
+        'demo-T01-diff',
+        '--diff',
+        '--port',
+        String(port),
+      ],
       { cwd: repoDir, encoding: 'utf8' },
     );
     assert.match(reviewDiffOut, /feat: add hello file/);
     assert.match(reviewDiffOut, /\+hello diff world/);
 
-    const port = 49993;
     daemon = spawn('node', [join(repoCwd, 'src', 'cli.ts'), '--port', String(port)], {
       cwd: repoDir,
       stdio: ['ignore', 'pipe', 'pipe'],
