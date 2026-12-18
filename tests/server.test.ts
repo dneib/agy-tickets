@@ -443,46 +443,6 @@ void test('server serves static UI, live logs, worktree protection, offline isol
       await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
       assert.equal(existsSync(join(worktreesDir, 'feat-T03-fs', '.git')), true);
 
-      // /api/followup rejects missing message with 400 and delivers valid message to conversation
-      const missingTicketFollowup = await fetch(`${handle.url}/api/followup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'no-such-ticket', message: 'Ping' }),
-      });
-      assert.equal(missingTicketFollowup.status, 404);
-
-      writeFileSync(
-        join(ticketsRoot, 'todo', 'feat-T04-noconv.md'),
-        [
-          '# Feature — T04: No conversation',
-          '',
-          '- **Spec:** none',
-          '- **Blocked by:** none',
-          '',
-        ].join('\n'),
-      );
-      const noConvFollowup = await fetch(`${handle.url}/api/followup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T04-noconv', message: 'Ping' }),
-      });
-      assert.equal(noConvFollowup.status, 409);
-
-      const badFollowup = await fetch(`${handle.url}/api/followup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T03-fs', message: '   ' }),
-      });
-      assert.equal(badFollowup.status, 400);
-
-      const goodFollowup = await fetch(`${handle.url}/api/followup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'feat-T03-fs', message: 'Check edge cases' }),
-      });
-      assert.equal(goodFollowup.status, 200);
-      assert.deepEqual(await goodFollowup.json(), { ok: true, conversationId: 'conv-abc-999' });
-
       // Duplicate handoffs are deduplicated and finalized tickets clear queued events & reject re-merge/handoff
       writeFileSync(
         join(ticketsRoot, 'todo', 'feat-T06-sibling.md'),

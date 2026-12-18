@@ -97,8 +97,8 @@ export async function loadSpecTextApi(specPath) {
     }
 }
 
-export function sendFollowupApi(id, message) {
-    return postApi('/api/followup', { id, message });
+export function abortTicketApi(id) {
+    return postApi('/api/abort', { id });
 }
 
 export async function fetchMetricsApi() {

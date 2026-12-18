@@ -57,6 +57,8 @@ export function createDrawer({ backdropEl, keyEl, bodyEl, closeEl, reviewCache, 
             void withPending(btn, () => actions.triggerManualHandoff(ticketId));
         } else if (btn.id === 'drawer-merge-btn') {
             void withPending(btn, () => actions.mergeTicketWorktree(ticketId));
+        } else if (btn.id === 'drawer-abort-btn') {
+            void withPending(btn, () => actions.abortTicketWorktree(ticketId));
         } else if (btn.id === 'drawer-edit-btn') {
             actions.toggleEdit(ticketId);
         }
@@ -65,18 +67,6 @@ export function createDrawer({ backdropEl, keyEl, bodyEl, closeEl, reviewCache, 
     bodyEl.addEventListener('submit', (e) => {
         if (!currentTicketId || !(e.target instanceof HTMLFormElement)) return;
         const ticketId = currentTicketId;
-
-        if (e.target.id === 'drawer-followup-form') {
-            e.preventDefault();
-            const input = bodyEl.querySelector('#followup-input');
-            const msg = input instanceof HTMLInputElement ? input.value.trim() : '';
-            if (msg && actions.sendFollowup) {
-                const submitBtn = e.target.querySelector('button[type="submit"]');
-                void withPending(submitBtn, () => actions.sendFollowup(ticketId, msg));
-                input.value = '';
-            }
-            return;
-        }
 
         if (e.target.id === 'drawer-edit-form') {
             e.preventDefault();
@@ -129,9 +119,6 @@ export function createDrawer({ backdropEl, keyEl, bodyEl, closeEl, reviewCache, 
             typeof prevFocus.selectionEnd === 'number'
                 ? { start: prevFocus.selectionStart, end: prevFocus.selectionEnd }
                 : null;
-        const prevFollowupValue = sameTicket
-            ? (bodyEl.querySelector('#followup-input')?.value ?? '')
-            : '';
         const prevEditValues =
             sameTicket && editingTicketId === ticket.id
                 ? {
@@ -182,25 +169,18 @@ export function createDrawer({ backdropEl, keyEl, bodyEl, closeEl, reviewCache, 
             ticket.worktree && ticket.handoff !== 'merged'
                 ? '<button type="button" id="drawer-merge-btn" class="btn btn-primary">Merge &amp; Finalize</button>'
                 : '';
+        const abortBtn =
+            (ticket.worktree || ticket.conversationId) && ticket.handoff !== 'merged'
+                ? '<button type="button" id="drawer-abort-btn" class="btn">Abort &amp; Reset</button>'
+                : '';
         const editToggleBtn =
             `<button type="button" id="drawer-edit-btn" class="btn">` +
             `${editingTicketId === ticket.id ? 'Cancel Edit' : 'Edit'}</button>`;
 
-        const followupForm =
-            ticket.conversationId && ticket.status !== 'done'
-                ? '<form id="drawer-followup-form" class="edit-form followup-form">' +
-                  '<label class="visually-hidden" for="followup-input">Follow-up instruction for agent</label>' +
-                  '<div class="tag-row">' +
-                  '<input id="followup-input" class="edit-input followup-input" placeholder="Send follow-up instruction to agent..." />' +
-                  '<button type="submit" class="btn">Send</button>' +
-                  '</div></form>'
-                : '';
-
         const agentSection =
-            agentTags.length || spawnBtn || handoffBtn || mergeBtn
+            agentTags.length || spawnBtn || handoffBtn || mergeBtn || abortBtn
                 ? `<div><div class="drawer-section-label">Antigravity Worktree Agent</div>` +
-                  `<div class="tag-row">${spawnBtn}${handoffBtn}${mergeBtn}${agentTags.join('')}</div>` +
-                  `${followupForm}</div>`
+                  `<div class="tag-row">${spawnBtn}${handoffBtn}${mergeBtn}${abortBtn}${agentTags.join('')}</div></div>`
                 : '';
 
         const cachedReview = reviewCache.get(ticket.id);
@@ -283,10 +263,6 @@ export function createDrawer({ backdropEl, keyEl, bodyEl, closeEl, reviewCache, 
             specSection;
         bodyEl.dataset.ticketId = ticket.id;
 
-        if (prevFollowupValue) {
-            const nextFollowup = bodyEl.querySelector('#followup-input');
-            if (nextFollowup) nextFollowup.value = prevFollowupValue;
-        }
         if (prevEditValues) {
             const fields = [
                 ['#edit-title', prevEditValues.title],

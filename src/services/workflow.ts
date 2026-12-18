@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { archiveConversation, pinConversation, sendConversationMessage } from '../antigravity.ts';
+import { archiveConversation, pinConversation } from '../antigravity.ts';
 import { resolveAntigravityConfig } from '../config.ts';
 import { ServiceError } from '../errors.ts';
 import type { HandoffBus } from '../http/handoff-bus.ts';
@@ -683,31 +683,6 @@ export class WorkflowService {
       throw new ServiceError(404, 'Spec not found');
     }
     return content;
-  }
-
-  async sendFollowup(id: string, message: string): Promise<{ ok: true; conversationId: string }> {
-    if (!id || !SAFE_ID_RE.test(id)) {
-      throw new ServiceError(400, 'Invalid ticket id');
-    }
-    const text = message.trim();
-    if (!text) {
-      throw new ServiceError(400, 'Message required');
-    }
-    const ticket = this.requireTicket(id);
-    if (!ticket.conversationId) {
-      throw new ServiceError(409, 'Ticket has no active agent conversation');
-    }
-    const ag = this.currentAgConfig();
-    if (!ag) {
-      throw new ServiceError(503, 'Antigravity ConversationService env is not configured');
-    }
-    const sent = await sendConversationMessage(ag, ticket.conversationId, text);
-    if (!sent.ok) {
-      throw new ServiceError(502, sent.error);
-    }
-    await pinConversation(ag, ticket.conversationId, true);
-    this.logger.log('agent.followup', { ticket: id, conversation: ticket.conversationId });
-    return { ok: true, conversationId: ticket.conversationId };
   }
 
   isStaleAlerted(ticketId: string): boolean {

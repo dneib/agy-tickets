@@ -175,7 +175,6 @@ export interface TicketClient {
   logs: () => Promise<LogEntry[]>;
   spawn: (id: string, model?: string) => Promise<TicketSpawnResponse>;
   spawnWave: (maxConcurrency?: number, ids?: string[]) => Promise<TicketWaveResponse>;
-  followup: (id: string, message: string) => Promise<{ ok: true; conversationId: string }>;
   prune: () => Promise<{ pruned: string[]; snapshot: DashboardSnapshot }>;
   waitHandoff: (timeoutSeconds?: number) => Promise<HandoffEvent | null>;
 }
@@ -305,13 +304,6 @@ export function createTicketClient(options: {
           ...(ids && ids.length > 0 ? { ids } : {}),
         },
         'spawn-wave',
-      );
-    },
-    followup(id, message) {
-      return postJson<{ ok: true; conversationId: string }>(
-        `${target.url}/api/followup`,
-        { id, message },
-        'followup',
       );
     },
     prune() {

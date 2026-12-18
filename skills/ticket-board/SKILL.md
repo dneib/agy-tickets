@@ -75,5 +75,5 @@ npx agy-tickets --merge <id> [--refill]
 npx agy-tickets --finalize <id>
 ```
 
-- **`HANDOFF <id> ... reason=blocked`**: Report the blocker summary to the user, send guidance via `POST /api/followup`, or reset the ticket back to `todo/` with `--abort <id>`, then re-arm `--wait`.
-- **`HANDOFF <id> ... reason=stale`**: The worker has been idle past `staleMinutes` without calling `--handoff`. Inspect `--review <id>`, send a follow-up via `POST /api/followup` / MCP `send_followup`, or scrap and reset with `--abort <id>`, then re-arm `--wait`.
+- **`HANDOFF <id> ... reason=blocked`**: Report the blocker summary to the user or reset the ticket back to `todo/` with `--abort <id>`, then re-arm `--wait`.
+- **`HANDOFF <id> ... reason=stale`**: The worker has been idle past `staleMinutes` without calling `--handoff`. Inspect `--review <id>` or scrap and reset with `--abort <id>`, then re-arm `--wait`.

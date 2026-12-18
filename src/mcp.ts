@@ -128,15 +128,6 @@ const MCP_TOOLS = [
       required: ['id'],
     },
   },
-  {
-    name: 'send_followup',
-    description: 'Send a follow-up message to an active or idle ticket agent conversation.',
-    inputSchema: {
-      type: 'object',
-      properties: { id: { type: 'string' }, message: { type: 'string' } },
-      required: ['id', 'message'],
-    },
-  },
 ];
 
 function textResult(data: unknown, isError = false): Record<string, unknown> {
@@ -224,8 +215,6 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
         typeof args['refill'] === 'boolean' ? args['refill'] : undefined,
       ),
     ),
-  send_followup: async (client, args) =>
-    textResult(await client.followup(str(args, 'id'), str(args, 'message'))),
 };
 
 /** Handles one JSON-RPC 2.0 MCP request against local store + optional dashboard HTTP API. */

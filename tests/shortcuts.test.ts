@@ -85,12 +85,12 @@ void test('createShortcutManager resolves scope overlaps, auto-unbinds conflicts
   const storage = makeStorage();
   const mgr = createShortcutManager({ storage });
 
-  // j/k and ? work in both workspace and drawer; f only works in drawer
+  // j/k and ? work in both workspace and drawer; e only works in drawer
   assert.equal(mgr.matchEvent(keyEvt({ key: 'j' }), { drawerOpen: false }), 'nextTicket');
   assert.equal(mgr.matchEvent(keyEvt({ key: 'j' }), { drawerOpen: true }), 'nextTicket');
   assert.equal(mgr.matchEvent(keyEvt({ key: '?', shiftKey: true }), { drawerOpen: true }), 'help');
-  assert.equal(mgr.matchEvent(keyEvt({ key: 'f' }), { drawerOpen: false }), null);
-  assert.equal(mgr.matchEvent(keyEvt({ key: 'f' }), { drawerOpen: true }), 'drawerFollowup');
+  assert.equal(mgr.matchEvent(keyEvt({ key: 'e' }), { drawerOpen: false }), null);
+  assert.equal(mgr.matchEvent(keyEvt({ key: 'e' }), { drawerOpen: true }), 'drawerEdit');
 
   // Rebinding toggleLogs to 'j' unbinds nextTicket so it is never shadowed
   mgr.setBinding('toggleLogs', 'j');

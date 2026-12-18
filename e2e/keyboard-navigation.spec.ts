@@ -67,7 +67,7 @@ test('keyboard spatial navigation, SSE focus preservation, drawer reading/interv
     await page.keyboard.press('l');
     await expect(page.locator('#log-panel')).toBeHidden();
 
-    // 4. Drawer reading & intervention shortcuts: Enter open, j/k step, e edit, f follow-up, Esc returns focus
+    // 4. Drawer reading & intervention shortcuts: Enter open, j/k step, e edit, Esc returns focus
     await firstCard.focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#drawer-backdrop')).toHaveAttribute('open', '');
@@ -86,17 +86,17 @@ test('keyboard spatial navigation, SSE focus preservation, drawer reading/interv
 
     await page.keyboard.press('e');
     await expect(page.locator('#drawer-edit-form')).toBeVisible();
-    await page.keyboard.press('e');
+    // Typing shortcut letters inside an edit input must not trigger drawer shortcuts
+    await page.fill('#edit-title', '');
+    await page.keyboard.type('keep checking');
+    await expect(page.locator('#edit-title')).toHaveValue('keep checking');
+    await page.click('#drawer-edit-btn');
     await expect(page.locator('#drawer-edit-form')).toHaveCount(0);
+    await expect(page.locator('#drawer-title')).toHaveText('First task');
 
     await page.click('#drawer-spawn-btn');
-    await expect(page.locator('#drawer-followup-form')).toBeVisible();
-    await page.keyboard.press('f');
-    await expect(page.locator('#followup-input')).toBeFocused();
-    // Typing shortcut letters inside an input must not trigger drawer shortcuts
-    await page.keyboard.type('keep checking');
-    await expect(page.locator('#followup-input')).toHaveValue('keep checking');
-    await expect(page.locator('#drawer-title')).toHaveText('First task');
+    await expect(page.locator('#drawer-abort-btn')).toBeVisible();
+    await page.locator('#drawer-abort-btn').focus();
 
     await page.keyboard.press('Escape');
     await expect(page.locator('#drawer-backdrop')).not.toHaveAttribute('open', '');

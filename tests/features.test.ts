@@ -276,7 +276,7 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
         { config, port: handle.port },
       );
       assert.ok(mcpTools);
-      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 11);
+      assert.equal((mcpTools['result'] as { tools: unknown[] }).tools.length, 10);
       const mcpList = await handleMcpRequest(
         {
           jsonrpc: '2.0',
@@ -308,22 +308,6 @@ void test('worktree review, dirty handoff guard, merge, spawn-wave, quota fallba
         { cwd: repoDir, encoding: 'utf8' },
       );
       assert.match(autoStatusOut, new RegExp(`RUNNING url=http://127\\.0\\.0\\.1:${handle.port}`));
-
-      // MCP send_followup delivers a message to an active worker conversation
-      const mcpFollowup = await handleMcpRequest(
-        {
-          jsonrpc: '2.0',
-          id: 4,
-          method: 'tools/call',
-          params: {
-            name: 'send_followup',
-            arguments: { id: 'wave-T03-beta', message: 'Please run npm test before handoff.' },
-          },
-        },
-        { config, port: handle.port },
-      );
-      assert.ok(mcpFollowup);
-      assert.equal((mcpFollowup['result'] as { isError?: boolean }).isError, undefined);
 
       // CLI --abort archives conversation, removes worktree/branch, clears runtime state, and returns ticket to todo
       const { stdout: abortOut } = await execFileAsync(

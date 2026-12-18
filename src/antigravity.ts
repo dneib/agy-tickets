@@ -112,24 +112,3 @@ export function archiveConversation(
     pinned: false,
   });
 }
-
-export async function sendConversationMessage(
-  agConfig: AntigravityConfig,
-  conversationId: string,
-  text: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  try {
-    const res = await callConversationService(
-      agConfig,
-      'SendMessage',
-      { conversationId, prompt: [{ text }] },
-      5000,
-    );
-    if (!res.ok) {
-      return { ok: false, error: `SendMessage HTTP ${res.status}: ${await res.text()}` };
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}

@@ -168,15 +168,6 @@ export function createDashboardRoutes({
       },
     ],
     [
-      'POST /api/followup',
-      async (req, res) => {
-        const body = await readJsonBody(req);
-        const id = typeof body['id'] === 'string' ? body['id'] : '';
-        const message = typeof body['message'] === 'string' ? body['message'] : '';
-        sendJson(res, 200, await workflow.sendFollowup(id, message));
-      },
-    ],
-    [
       'GET /api/spec',
       (_req, res, url) => sendText(res, 200, workflow.readSpec(url.searchParams.get('path') ?? '')),
     ],

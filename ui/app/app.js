@@ -1,11 +1,11 @@
 import {
+    abortTicketApi,
     connectEvents,
     createBacklogApi,
     mergeTicketApi,
     moveTicketApi,
     pruneDoneApi,
     saveTicketEditsApi,
-    sendFollowupApi,
     spawnAgentApi,
     spawnWaveApi,
     triggerManualHandoffApi,
@@ -164,7 +164,7 @@ const drawer = createDrawer({
     reviewCache,
     actions: {
         spawnAgent,
-        sendFollowup,
+        abortTicketWorktree,
         triggerManualHandoff,
         mergeTicketWorktree,
         saveTicketEdits,
@@ -276,12 +276,14 @@ async function saveTicketEdits(id, patch) {
         showToast('Update failed: ' + result.error, true);
     }
 }
-async function sendFollowup(id, message) {
-    const result = await sendFollowupApi(id, message);
+async function abortTicketWorktree(id) {
+    const result = await abortTicketApi(id);
     if (result.ok) {
-        showToast('Sent follow-up to ' + id);
+        reviewCache.delete(id);
+        render(result.data);
+        showToast('Aborted & reset ' + id);
     } else {
-        showToast('Follow-up failed: ' + result.error, true);
+        showToast('Abort failed: ' + result.error, true);
     }
 }
 async function triggerManualHandoff(id) {
@@ -558,10 +560,6 @@ const SHORTCUT_HANDLERS = {
     help: () => {
         if (shortcutsDialog.isOpen()) shortcutsDialog.close();
         else shortcutsDialog.open();
-    },
-    drawerFollowup: () => {
-        const input = drawerBodyEl.querySelector('#followup-input');
-        if (input instanceof HTMLInputElement) input.focus();
     },
     drawerEdit: () => drawerBodyEl.querySelector('#drawer-edit-btn')?.click(),
 };

@@ -13,11 +13,11 @@ _Example project (`example-app`): live Kanban board tracking an active Antigravi
 ## Why `agy-tickets`?
 
 - **Fresh context per ticket (save quota & prevent context rot):** Long single-chat sessions accumulate megabytes of stale tool output and dead ends, burning model quota and degrading code quality. Align on a spec once (`to-spec` → `--review-spec` → `to-tickets`), slice it into small tickets with explicit `Scope:` and `Acceptance Criteria`, and spawn a **fresh Antigravity conversation + git worktree** per ticket — assigning right-sized models per slice (`flash`, `gemini-4-hydrogen-low`, `gemini-4-neon-high`, etc.) instead of running everything on your most expensive model.
-- **Observe & intervene before anything goes off the rails:** The dashboard polls active Antigravity sessions in real time (`Agent: Working`, `Agent: Idle <N>m`, `Handoff: Ready`, `Blocked`) and previews `git merge-tree` mergeability and `diffStat` before anything touches `main`. If a worker drifts, open its drawer to send a mid-flight **follow-up instruction**, inspect its commits, merge cleanly, or `--abort` and reset back to `todo/`.
+- **Observe & intervene before anything goes off the rails:** The dashboard polls active Antigravity sessions in real time (`Agent: Working`, `Agent: Idle <N>m`, `Handoff: Ready`, `Blocked`) and previews `git merge-tree` mergeability and `diffStat` before anything touches `main`. Every spawned worker chat is auto-pinned in Antigravity so you can jump in and steer it directly, or use the ticket drawer to review its commits, merge cleanly, or click **Abort & Reset** to scrap the worktree and return the ticket to `todo/`.
 - **Safe parallel execution:** Fan out non-conflicting tickets across parallel git worktrees (`--spawn-wave`) while overlapping `Scope:` paths are flagged before merge conflicts happen.
 
-![Example project (example-app) — ticket drawer showing Agent: Working, mid-flight follow-up input, Merge & Finalize, and live Diff & Merge Readiness](.github/assets/dashboard-drawer.png)
-_Example project (`example-app`): ticket drawer for observing a live `Agent: Working` session, steering it mid-flight with a follow-up instruction, and verifying `Clean` / `Mergeable` diff readiness before merging._
+![Example project (example-app) — ticket drawer showing Agent: Working, Merge & Finalize, Abort & Reset, and live Diff & Merge Readiness](.github/assets/dashboard-drawer.png)
+_Example project (`example-app`): ticket drawer for observing a live `Agent: Working` session, verifying `Clean` / `Mergeable` diff readiness before merging, or clicking `Abort & Reset` to scrap and retry._
 
 ## Quickstart
 
@@ -61,7 +61,7 @@ node tools/agy-tickets/src/cli.ts --doctor
 - **Per-ticket models & quota fallback:** Supports Gemini 4 models, tier aliases (`flash_lite`, `flash`, `pro`), and custom model IDs with automatic fallback retries on quota/429 errors.
 - **Safe handoff, review, merge & abort:** Blocks `ready` handoffs on dirty or zero-commit worktrees (overridable with `--force`), previews `git merge-tree` diffs via `--review`, merges/cleans up/archives in one step via `--merge`, or resets via `--abort`.
 - **Fresh-context spec review (`--review-spec`):** Spawns a read-only Antigravity session to audit a spec and write `docs/specs/<slug>.review.md` before slicing tickets.
-- **Built-in stdio MCP server (`--mcp`):** Exposes ticket listing, backlog creation, moves, spawning, wave fan-out, review, follow-ups, handoff, merge, finalize, and abort over JSON-RPC 2.0.
+- **Built-in stdio MCP server (`--mcp`):** Exposes ticket listing, backlog creation, moves, spawning, wave fan-out, review, handoff, merge, finalize, and abort over JSON-RPC 2.0.
 - **Zero-build dashboard UI:** Native HTML/CSS/ESM board, list, backlog, drag-and-drop, inline drawer editing, command palette (`Ctrl+K` / `Cmd+K`), live SSE logs, desktop notifications, and cycle-time metrics (`--metrics`).
 
 ## Configuration (`agy-tickets.json`)

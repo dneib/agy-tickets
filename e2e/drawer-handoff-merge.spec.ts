@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createE2eWorkspace } from './harness.ts';
 
-test('drawer editing, spec preview, stale agent escalation, followups, and manual prune', async ({
+test('drawer editing, spec preview, stale agent escalation, abort, and manual prune', async ({
   page,
 }) => {
   const ws = await createE2eWorkspace({
@@ -57,9 +57,9 @@ test('drawer editing, spec preview, stale agent escalation, followups, and manua
     await page.click('#drawer-edit-form button[type="submit"]');
     await expect(page.locator('#drawer-title')).toHaveText('Idempotent Checkout');
 
-    // 3. Spawn worker agent and verify "Agent: Working" -> "Agent: Idle" + stale escalation
+    // 3. Spawn worker agent and verify "Agent: Working" -> "Agent: Idle" + stale escalation + Abort & Reset button
     await page.click('#drawer-spawn-btn');
-    await expect(page.locator('#drawer-followup-form')).toBeVisible();
+    await expect(page.locator('#drawer-abort-btn')).toBeVisible();
     const convId = [...ws.mockAg.conversations.keys()][0];
     expect(convId).toBeDefined();
     await expect(page.locator('#drawer-body')).toContainText('Agent: Working');
@@ -68,27 +68,19 @@ test('drawer editing, spec preview, stale agent escalation, followups, and manua
     const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
     ws.mockAg.setRunState(convId!, 'RUN_STATE_IDLE', fiveMinAgo);
     await expect(page.locator('#drawer-body')).toContainText(/Agent: Idle \d+m/);
-
-    // 4. Send follow-up instruction from drawer after SSE broadcast and review load settle
     await expect(page.locator('#review-box')).toContainText('Clean');
-    await page.fill('#followup-input', 'Please add an edge-case unit test');
-    // Live SSE broadcast while typing follow-up preserves input value and focus
-    ws.writeTicket(
-      'backlog',
-      'sse-probe-followup',
-      '# Backlog — SSE probe followup\n\n- **Spec:** none\n- **Blocked by:** none\n',
-    );
-    await expect(page.locator('#backlog-count')).toHaveText('2');
-    await expect(page.locator('#followup-input')).toHaveValue('Please add an edge-case unit test');
-    await expect(page.locator('#followup-input')).toBeFocused();
-    await page.click('#drawer-followup-form button[type="submit"]');
-    await expect(page.locator('#toast')).toContainText('Sent follow-up');
-    expect(ws.mockAg.conversations.get(convId!)?.followups).toEqual([
-      'Please add an edge-case unit test',
-    ]);
+
+    // 4. Abort & Reset from drawer scraps worktree/conversation and returns ticket to Todo, then re-spawn
+    await page.click('#drawer-abort-btn');
+    await expect(page.locator('#toast')).toContainText('Aborted & reset');
+    await expect(page.locator('#drawer-spawn-btn')).toBeEnabled();
+    await page.click('#drawer-spawn-btn');
+    await expect(page.locator('#drawer-abort-btn')).toBeVisible();
+    const convId2 = [...ws.mockAg.conversations.keys()][1];
+    expect(convId2).toBeDefined();
 
     // 5. Moving a running/un-handed-off ticket to Done shows a warning toast
-    ws.mockAg.setRunState(convId!, 'RUN_STATE_RUNNING');
+    ws.mockAg.setRunState(convId2!, 'RUN_STATE_RUNNING');
     await page.click('[data-move-to="done"]');
     await expect(page.locator('#toast.error')).toContainText('still running');
     await page.click('[data-move-to="in-progress"]');

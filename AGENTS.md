@@ -33,9 +33,9 @@
   - **`CLAIM <id>: <title>`** (`Auto-spawn: Off`): implement the ticket directly in the current session, then re-arm `--wait`.
   - **`HANDOFF <id> branch=... worktree=... commit=... reason=handoff|blocked|stale`**:
     - For `reason=handoff`, review the commit in the worktree (`--review <id>`), merge & clean up in one step (`--merge <id>`), or finalize manually (`--finalize <id>`), then re-arm `--wait`.
-    - For `reason=blocked`, report the blocker to the user, send guidance via `POST /api/followup`, or reset with `--abort <id>`, then re-arm `--wait`.
-    - For `reason=stale`, inspect the worktree (`--review <id>`), send a follow-up prompt via `POST /api/followup` (or MCP `send_followup`), or reset with `--abort <id>`, then re-arm `--wait`.
-- Optional native MCP mode: `npx agy-tickets --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, `merge_ticket`, and `send_followup` over stdio JSON-RPC.
+    - For `reason=blocked`, report the blocker to the user or reset with `--abort <id>`, then re-arm `--wait`.
+    - For `reason=stale`, inspect the worktree (`--review <id>`) or reset with `--abort <id>`, then re-arm `--wait`.
+- Optional native MCP mode: `npx agy-tickets --mcp` exposes `list_tickets`, `create_backlog`, `move_ticket`, `review_ticket`, `handoff_ticket`, `finalize_ticket`, `abort_ticket`, `spawn_ticket`, `spawn_wave`, and `merge_ticket` over stdio JSON-RPC.
 
 ## Developing `agy-tickets`
 

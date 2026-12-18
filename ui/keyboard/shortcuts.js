@@ -49,13 +49,6 @@ export const SHORTCUT_DEFS = [
         allowInDrawer: true,
     },
     {
-        id: 'drawerFollowup',
-        scope: 'drawer',
-        group: 'Drawer',
-        label: 'Focus agent follow-up',
-        defaultCombo: 'f',
-    },
-    {
         id: 'drawerEdit',
         scope: 'drawer',
         group: 'Drawer',

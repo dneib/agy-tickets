@@ -18,7 +18,6 @@ export interface MockConversation {
   runState: 'RUN_STATE_RUNNING' | 'RUN_STATE_IDLE';
   updateTime: string;
   archived: boolean;
-  followups: string[];
 }
 
 export interface MockAntigravityBackend {
@@ -75,7 +74,6 @@ export async function startMockAntigravity(): Promise<MockAntigravityBackend> {
           runState: 'RUN_STATE_RUNNING',
           updateTime: new Date().toISOString(),
           archived: false,
-          followups: [],
         });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ conversation: { id } }));
@@ -94,20 +92,6 @@ export async function startMockAntigravity(): Promise<MockAntigravityBackend> {
             },
           }),
         );
-        return;
-      }
-
-      if (path.endsWith('/SendMessage')) {
-        const id = typeof body['conversationId'] === 'string' ? body['conversationId'] : '';
-        const conv = conversations.get(id);
-        const promptArr = Array.isArray(body['prompt'])
-          ? (body['prompt'] as { text?: string }[])
-          : [];
-        if (conv && typeof promptArr[0]?.text === 'string') {
-          conv.followups.push(promptArr[0].text);
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
         return;
       }
 
