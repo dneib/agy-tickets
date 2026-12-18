@@ -8,7 +8,7 @@ import { createDashboardRoutes } from './http/dashboard-routes.ts';
 import { HandoffBus } from './http/handoff-bus.ts';
 import type { DashboardHandle } from './http/http.types.ts';
 import { SseHub } from './http/sse.ts';
-import { assertSafeOrigin, loadStaticUiAssets, sendText } from './http/utils.ts';
+import { assertSafeHost, assertSafeOrigin, loadStaticUiAssets, sendText } from './http/utils.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { AgentTracker } from './services/agent-tracker.ts';
 import { spawnTicketAgent } from './services/spawner.ts';
@@ -99,6 +99,20 @@ export async function startDashboardServer(options: {
   let actualPort = options.port ?? DEFAULT_PORT;
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    try {
+      assertSafeHost(req, actualPort);
+    } catch (err) {
+      if (err instanceof ServiceError) {
+        res
+          .writeHead(err.status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          })
+          .end(JSON.stringify({ error: err.message }));
+        return;
+      }
+      throw err;
+    }
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const method = req.method ?? 'GET';
     const handler = routes.get(`${method} ${url.pathname}`);

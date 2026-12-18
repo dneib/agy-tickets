@@ -2,7 +2,7 @@ export type TicketStatus = 'backlog' | 'todo' | 'in-progress' | 'done';
 
 export const STATUSES: readonly TicketStatus[] = ['backlog', 'todo', 'in-progress', 'done'];
 
-export const SAFE_ID_RE = /^[a-zA-Z0-9._-]+$/;
+export const SAFE_ID_RE = /^(?!.*\.\.)[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 export type AgentRunState = 'running' | 'idle' | 'cancelling' | 'unknown';
 

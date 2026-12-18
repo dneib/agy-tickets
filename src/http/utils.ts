@@ -12,6 +12,26 @@ const MIME_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
 };
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** Rejects DNS-rebinding requests carrying a non-loopback Host header. */
+export function assertSafeHost(req: IncomingMessage, expectedPort?: number): void {
+  const host = req.headers.host;
+  if (!host) return;
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${host}`);
+  } catch {
+    throw new ServiceError(403, 'Invalid host');
+  }
+  if (!LOOPBACK_HOSTS.has(parsed.hostname)) {
+    throw new ServiceError(403, 'Forbidden host');
+  }
+  if (expectedPort !== undefined && parsed.port && parsed.port !== String(expectedPort)) {
+    throw new ServiceError(403, 'Cross-port host blocked');
+  }
+}
+
 /** Rejects browser cross-origin / cross-site requests to state-changing endpoints. */
 export function assertSafeOrigin(req: IncomingMessage, expectedPort?: number): void {
   if (req.headers['sec-fetch-site'] === 'cross-site') {
@@ -25,11 +45,7 @@ export function assertSafeOrigin(req: IncomingMessage, expectedPort?: number): v
   } catch {
     throw new ServiceError(403, 'Invalid origin');
   }
-  if (
-    parsed.hostname !== '127.0.0.1' &&
-    parsed.hostname !== 'localhost' &&
-    parsed.hostname !== '[::1]'
-  ) {
+  if (!LOOPBACK_HOSTS.has(parsed.hostname)) {
     throw new ServiceError(403, 'Forbidden origin');
   }
   const originPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');

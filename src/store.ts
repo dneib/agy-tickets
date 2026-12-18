@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -311,7 +312,7 @@ export function scanTickets(
   return new TicketStore(ticketsRoot).scan(automation);
 }
 
-/** Reads a markdown spec while guarding against directory traversal outside specsRoot. */
+/** Reads a markdown spec while guarding against directory and symlink traversal outside specsRoot. */
 export function readSpecDocument(
   repoRoot: string,
   specsRoot: string,
@@ -323,5 +324,15 @@ export function readSpecDocument(
   if (!rel || rel.startsWith('..') || rel.includes(`..${sep}`) || !existsSync(resolved)) {
     return null;
   }
-  return readFileSync(resolved, 'utf8');
+  try {
+    const realSpecsRoot = realpathSync(specsRoot);
+    const realTarget = realpathSync(resolved);
+    const realRel = relative(realSpecsRoot, realTarget);
+    if (!realRel || realRel.startsWith('..') || realRel.includes(`..${sep}`)) {
+      return null;
+    }
+    return readFileSync(realTarget, 'utf8');
+  } catch {
+    return null;
+  }
 }

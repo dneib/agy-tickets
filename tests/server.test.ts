@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { existsSync, mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -760,6 +760,30 @@ void test('HandoffBus broadcasts to all waiters with seq cursor, and merge suppo
       assert.equal(m2.status, 200);
       assert.equal(existsSync(join(repoDir, 'p1.txt')), true);
       assert.equal(existsSync(join(repoDir, 'p2.txt')), true);
+
+      // DNS rebinding guard blocks non-loopback and cross-port Host headers on GET endpoints
+      const sendRawGet = (path: string, hostHeader: string): Promise<number> =>
+        new Promise((resolvePromise, rejectPromise) => {
+          const req = httpRequest(
+            {
+              host: '127.0.0.1',
+              port: handle.port,
+              path,
+              method: 'GET',
+              headers: { Host: hostHeader },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolvePromise(res.statusCode ?? 0));
+            },
+          );
+          req.on('error', rejectPromise);
+          req.end();
+        });
+      assert.equal(await sendRawGet('/api/tickets', `attacker.example:${handle.port}`), 403);
+      assert.equal(await sendRawGet('/', `attacker.example:${handle.port}`), 403);
+      assert.equal(await sendRawGet('/api/tickets', '127.0.0.1:9999'), 403);
+      assert.equal(await sendRawGet('/api/tickets', `localhost:${handle.port}`), 200);
     } finally {
       await handle.close();
     }

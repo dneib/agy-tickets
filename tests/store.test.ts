@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readSpecDocument, TicketStore } from '../src/store.ts';
+import { SAFE_ID_RE } from '../src/types.ts';
 
 void test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and spec security', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-store-'));
@@ -100,9 +101,20 @@ void test('TicketStore tracks backlog, active-cycle percentDone, auto-prune, and
     assert.equal(rtScan?.conversationId, 'conv-rt-1');
     assert.equal(rtScan?.handoff, 'ready');
 
-    // Path traversal check
+    // Path traversal, symlink escape, and SAFE_ID_RE checks
     assert.equal(readSpecDocument(tmp, specs, 'docs/specs/demo.md'), '# Demo Spec\n');
     assert.equal(readSpecDocument(tmp, specs, '../package.json'), null);
+    writeFileSync(join(tmp, 'secret.md'), '# Secret Outside Specs\n');
+    symlinkSync(join(tmp, 'secret.md'), join(specs, 'escape.md'));
+    assert.equal(readSpecDocument(tmp, specs, 'docs/specs/escape.md'), null);
+
+    assert.equal(SAFE_ID_RE.test('demo-T01-first'), true);
+    assert.equal(SAFE_ID_RE.test('..'), false);
+    assert.equal(SAFE_ID_RE.test('a..b'), false);
+    assert.equal(SAFE_ID_RE.test('-flag'), false);
+    assert.equal(SAFE_ID_RE.test('.hidden'), false);
+    assert.equal(store.move('..', 'done'), null);
+    assert.equal(store.move('-flag', 'done'), null);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
