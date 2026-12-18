@@ -9,14 +9,46 @@ Checklist for publishing `agy-tickets` to npm and GitHub Releases via OIDC Trust
    - Required on GitHub Free for GitHub Environment required reviewers and branch/tag rulesets.
    - Required by `npm publish --provenance --access public`.
 
-## 2. Verify GitHub Environment & Rulesets
+## 2. Enable GitHub Environment Protection & Rulesets
 
-1. Confirm the `npm-release` GitHub Environment exists under **Settings -> Environments**:
-   - **Required reviewers:** `dneib`
-   - **Deployment branches and tags:** Selected branches and tags -> tag pattern `v*`
-2. Confirm repository rulesets under **Settings -> Rules -> Rulesets**:
-   - `main` branch protection (require PR / CI checks before merging).
-   - `v*` tag protection (restrict tag creation/deletion to maintainer).
+The bare `npm-release` environment already exists, but GitHub Free requires the repository to be **Public** before enabling required reviewers, tag deployment policies, and rulesets. Immediately after flipping the repo to Public, run:
+
+```bash
+# 1. Require dneib approval + restrict npm-release environment to v* tags
+USER_ID=$(gh api /user --jq .id)
+gh api --method PUT /repos/dneib/agy-tickets/environments/npm-release --input - <<EOF
+{
+  "reviewers": [{ "type": "User", "id": ${USER_ID} }],
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+EOF
+gh api --method POST /repos/dneib/agy-tickets/environments/npm-release/deployment-branch-policies \
+  -f name="v*" -f type="tag"
+
+# 2. Protect v* tags (admin bypass only)
+gh api --method POST /repos/dneib/agy-tickets/rulesets --input - <<'EOF'
+{
+  "name": "Protect release tags (v*)",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }],
+  "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }]
+}
+EOF
+
+# 3. Protect main branch from force-push & deletion (admin bypass)
+gh api --method POST /repos/dneib/agy-tickets/rulesets --input - <<'EOF'
+{
+  "name": "Protect main branch",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }],
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+  "rules": [{ "type": "deletion" }, { "type": "non_fast_forward" }]
+}
+EOF
+```
 
 ## 3. Initial `0.1.0` Publish & Trusted Publisher Setup
 
