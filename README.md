@@ -25,7 +25,7 @@ _Example project (`example-app`): ticket drawer for observing a live `Agent: Wor
 npm install -D agy-tickets
 npx agy-tickets --init
 npx agy-tickets --doctor
-npx agy-tickets --auto-spawn --open   # run from an Antigravity agent shell for auto-spawning
+npx agy-tickets --open   # board UI only; ask your Antigravity agent to start `--auto-spawn` so it inherits Antigravity env vars
 ```
 
 _(Also works with Bun without Node installed: `bun add -d agy-tickets && bunx --bun agy-tickets --init`.)_
