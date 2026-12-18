@@ -116,7 +116,6 @@ export interface SpawnResult {
   model?: string;
   fallbackSuggested?: string;
   reused?: boolean;
-  category?: string;
   error?: string;
 }
 

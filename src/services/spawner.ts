@@ -41,14 +41,10 @@ export async function spawnTicketAgent(options: {
   dashboardUrl?: string;
   antigravity?: AntigravityConfig | null;
   modelOverride?: string;
-  category?: string;
   logger?: Logger;
   knownInProgress?: Set<string>;
 }): Promise<SpawnResult> {
   const { config, store, ticketId, dashboardUrl, modelOverride, logger } = options;
-  const resultMetadata = {
-    ...(options.category ? { category: options.category } : {}),
-  };
   const ticket = store.scan().tickets.find((item) => item.id === ticketId);
   if (!ticket) {
     return { ok: false, ticketId, error: 'Ticket not found' };
@@ -69,7 +65,6 @@ export async function spawnTicketAgent(options: {
       conversationId: ticket.conversationId,
       model: ticket.model || undefined,
       reused: true,
-      ...resultMetadata,
     };
   }
   if (!agConfig) {
@@ -144,7 +139,6 @@ export async function spawnTicketAgent(options: {
       model: usedModel,
       ...(fallbackSuggested ? { fallbackSuggested } : {}),
       error: created.error,
-      ...resultMetadata,
     };
   }
 
@@ -181,7 +175,6 @@ export async function spawnTicketAgent(options: {
     conversationId: created.conversationId,
     model: usedModel,
     reused: false,
-    ...resultMetadata,
   };
 }
 

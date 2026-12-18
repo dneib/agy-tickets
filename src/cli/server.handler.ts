@@ -1,18 +1,9 @@
 import { spawn } from 'node:child_process';
-import { readServerDiscovery, removeServerDiscovery } from '../client.ts';
+import { isProcessAlive, readServerDiscovery, removeServerDiscovery } from '../client.ts';
 import { createLogger } from '../logger.ts';
 import { startDashboardServer } from '../server.ts';
 import type { ProjectConfig } from '../types.ts';
 import type { CliArgs } from './args.ts';
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
-  }
-}
 
 export async function stopRunningServer(
   ticketsRoot: string,
@@ -28,10 +19,10 @@ export async function stopRunningServer(
     }
   }
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline && isPidAlive(existing.pid)) {
+  while (Date.now() < deadline && isProcessAlive(existing.pid)) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  if (isPidAlive(existing.pid)) {
+  if (isProcessAlive(existing.pid)) {
     try {
       process.kill(existing.pid, 'SIGKILL');
     } catch (err) {
@@ -40,11 +31,11 @@ export async function stopRunningServer(
       }
     }
     const killDeadline = Date.now() + 1000;
-    while (Date.now() < killDeadline && isPidAlive(existing.pid)) {
+    while (Date.now() < killDeadline && isProcessAlive(existing.pid)) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
-  if (isPidAlive(existing.pid)) {
+  if (isProcessAlive(existing.pid)) {
     return { stopped: false, pid: existing.pid, port: existing.port, url: existing.url };
   }
   removeServerDiscovery(ticketsRoot, existing.pid);

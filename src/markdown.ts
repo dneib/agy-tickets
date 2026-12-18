@@ -184,21 +184,6 @@ function applyUpsertFields(lines: string[], fields: Record<string, UpsertFieldVa
   }
 }
 
-/** Inserts or updates multiple `- **Label:** \`value\`` fields in a single read/write pass. */
-export function upsertTicketFields(
-  filePath: string,
-  fields: Record<string, string | undefined>,
-): void {
-  const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
-  applyUpsertFields(lines, fields);
-  writeFileSync(filePath, lines.join('\n'), 'utf8');
-}
-
-/** Inserts or updates `- **Label:** \`value\`` in a ticket markdown file. */
-export function upsertTicketField(filePath: string, label: string, value: string): void {
-  upsertTicketFields(filePath, { [label]: value });
-}
-
 function normalizeScopePattern(pattern: string): string {
   const starIdx = pattern.indexOf('*');
   const sliced = starIdx === -1 ? pattern : pattern.slice(0, starIdx);

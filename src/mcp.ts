@@ -134,9 +134,8 @@ function textResult(data: unknown, isError = false): Record<string, unknown> {
   };
 }
 
-function readString(args: Record<string, unknown>, key: string): string {
-  return typeof args[key] === 'string' ? args[key] : '';
-}
+const str = (a: Record<string, unknown>, k: string): string =>
+  typeof a[k] === 'string' ? a[k] : '';
 
 function readOptionalStringArray(args: Record<string, unknown>, key: string): string[] | undefined {
   const v = args[key];
@@ -147,18 +146,6 @@ function readOptionalStringArray(args: Record<string, unknown>, key: string): st
   return items.length > 0 ? items : undefined;
 }
 
-function readOptionalString(args: Record<string, unknown>, key: string): string | undefined {
-  return typeof args[key] === 'string' ? args[key] : undefined;
-}
-
-function readBoolean(args: Record<string, unknown>, key: string, fallback: boolean): boolean {
-  return typeof args[key] === 'boolean' ? args[key] : fallback;
-}
-
-function readOptionalNumber(args: Record<string, unknown>, key: string): number | undefined {
-  return typeof args[key] === 'number' ? args[key] : undefined;
-}
-
 type ToolHandler = (
   client: TicketClient,
   args: Record<string, unknown>,
@@ -167,53 +154,64 @@ type ToolHandler = (
 const TOOL_HANDLERS: Record<string, ToolHandler> = {
   list_tickets: async (client) => textResult(await client.list()),
   create_backlog: async (client, args) => {
-    const created = await client.createBacklog(readString(args, 'title'));
+    const created = await client.createBacklog(str(args, 'title'));
     return created ? textResult(created) : textResult('Title required', true);
   },
   move_ticket: async (client, args) => {
-    const moved = await client.move(readString(args, 'id'), readString(args, 'to') as TicketStatus);
+    const moved = await client.move(str(args, 'id'), str(args, 'to') as TicketStatus);
     return moved ? textResult(moved) : textResult('Ticket or status invalid', true);
   },
-  review_ticket: async (client, args) => textResult(await client.review(readString(args, 'id'))),
-  handoff_ticket: async (client, args) => {
-    const commit = readOptionalString(args, 'commit');
-    const summary = readOptionalString(args, 'summary');
-    const status =
-      args['status'] === 'blocked' || args['status'] === 'ready' ? args['status'] : undefined;
-    const force = typeof args['force'] === 'boolean' ? args['force'] : undefined;
-    return textResult(
+  review_ticket: async (client, args) => textResult(await client.review(str(args, 'id'))),
+  handoff_ticket: async (client, args) =>
+    textResult(
       await client.handoff({
-        id: readString(args, 'id'),
-        ...(commit !== undefined ? { commit } : {}),
-        ...(summary !== undefined ? { summary } : {}),
-        ...(status !== undefined ? { status } : {}),
-        ...(force !== undefined ? { force } : {}),
+        id: str(args, 'id'),
+        ...(typeof args['commit'] === 'string' ? { commit: args['commit'] } : {}),
+        ...(typeof args['summary'] === 'string' ? { summary: args['summary'] } : {}),
+        ...(args['status'] === 'blocked' || args['status'] === 'ready'
+          ? { status: args['status'] }
+          : {}),
+        ...(typeof args['force'] === 'boolean' ? { force: args['force'] } : {}),
       }),
-    );
-  },
+    ),
   finalize_ticket: async (client, args) =>
-    textResult(await client.finalize(readString(args, 'id'), readBoolean(args, 'archive', true))),
+    textResult(
+      await client.finalize(
+        str(args, 'id'),
+        typeof args['archive'] === 'boolean' ? args['archive'] : true,
+      ),
+    ),
   abort_ticket: async (client, args) =>
-    textResult(await client.abort(readString(args, 'id'), readBoolean(args, 'archive', true))),
+    textResult(
+      await client.abort(
+        str(args, 'id'),
+        typeof args['archive'] === 'boolean' ? args['archive'] : true,
+      ),
+    ),
   spawn_ticket: async (client, args) =>
-    textResult(await client.spawn(readString(args, 'id'), readOptionalString(args, 'model'))),
+    textResult(
+      await client.spawn(
+        str(args, 'id'),
+        typeof args['model'] === 'string' ? args['model'] : undefined,
+      ),
+    ),
   spawn_wave: async (client, args) =>
     textResult(
       await client.spawnWave(
-        readOptionalNumber(args, 'maxConcurrency'),
+        typeof args['maxConcurrency'] === 'number' ? args['maxConcurrency'] : undefined,
         readOptionalStringArray(args, 'ids'),
       ),
     ),
   merge_ticket: async (client, args) =>
     textResult(
       await client.merge(
-        readString(args, 'id'),
+        str(args, 'id'),
         typeof args['archive'] === 'boolean' ? args['archive'] : undefined,
         typeof args['refill'] === 'boolean' ? args['refill'] : undefined,
       ),
     ),
   send_followup: async (client, args) =>
-    textResult(await client.followup(readString(args, 'id'), readString(args, 'message'))),
+    textResult(await client.followup(str(args, 'id'), str(args, 'message'))),
 };
 
 /** Handles one JSON-RPC 2.0 MCP request against local store + optional dashboard HTTP API. */
@@ -252,7 +250,7 @@ export async function handleMcpRequest(
     };
   }
 
-  const toolName = readString(params, 'name');
+  const toolName = typeof params['name'] === 'string' ? params['name'] : '';
   const handler = TOOL_HANDLERS[toolName];
   if (!handler) {
     return { jsonrpc: '2.0', id, result: textResult(`Unknown tool: ${toolName}`, true) };

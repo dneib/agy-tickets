@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { get as httpGet } from 'node:http';
 import { join } from 'node:path';
+import { ServiceError } from './errors.ts';
 import { TicketStore } from './store.ts';
 import type {
   DashboardSnapshot,
@@ -48,7 +49,7 @@ export type TicketWaveResponse = DashboardSnapshot & {
   skipped?: WaveSkip[];
 };
 
-function isProcessAlive(pid: number): boolean {
+export function isProcessAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -128,19 +129,10 @@ export function resolveServerTarget(
   return { port, url: `http://127.0.0.1:${port}`, discovered: false };
 }
 
-class HttpStatusError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
 async function getJson<T>(url: string, label: string, timeoutMs = 1500): Promise<T> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) {
-    throw new HttpStatusError(res.status, `${label} HTTP ${res.status}: ${await res.text()}`);
+    throw new ServiceError(res.status, `${label} HTTP ${res.status}: ${await res.text()}`);
   }
   return (await res.json()) as T;
 }
@@ -152,7 +144,7 @@ async function postJson<T>(url: string, body: unknown, label: string): Promise<T
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new HttpStatusError(res.status, `${label} HTTP ${res.status}: ${await res.text()}`);
+    throw new ServiceError(res.status, `${label} HTTP ${res.status}: ${await res.text()}`);
   }
   return (await res.json()) as T;
 }
@@ -205,7 +197,7 @@ export function createTicketClient(options: {
     try {
       return await remoteFn();
     } catch (err) {
-      if (err instanceof HttpStatusError) throw err;
+      if (err instanceof ServiceError) throw err;
       return await localFn();
     }
   }
@@ -358,7 +350,7 @@ export function createTicketClient(options: {
       );
       if (status === 204) return null;
       if (status < 200 || status >= 300) {
-        throw new HttpStatusError(status, `wait-handoff HTTP ${status}: ${body}`);
+        throw new ServiceError(status, `wait-handoff HTTP ${status}: ${body}`);
       }
       return JSON.parse(body) as HandoffEvent;
     },

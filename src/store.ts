@@ -35,17 +35,6 @@ interface CachedRuntimeState {
   state: PersistedRuntimeState;
 }
 
-function cloneRuntimeState(state: PersistedRuntimeState): PersistedRuntimeState {
-  const tickets: Record<string, TicketRuntimeState> = {};
-  for (const [id, entry] of Object.entries(state.tickets)) {
-    tickets[id] = { ...entry };
-  }
-  return {
-    ...(state.automation ? { automation: { ...state.automation } } : {}),
-    tickets,
-  };
-}
-
 const DEFAULT_AUTOMATION: DashboardAutomation = {
   autoSpawn: false,
   antigravityReady: false,
@@ -107,7 +96,7 @@ export class TicketStore {
         this.runtimeCache.mtimeMs === stat.mtimeMs &&
         this.runtimeCache.size === stat.size
       ) {
-        return cloneRuntimeState(this.runtimeCache.state);
+        return structuredClone(this.runtimeCache.state);
       }
       const parsed = JSON.parse(readFileSync(statePath, 'utf8')) as Partial<PersistedRuntimeState>;
       const normalized: PersistedRuntimeState = {
@@ -115,7 +104,7 @@ export class TicketStore {
         tickets: parsed.tickets && typeof parsed.tickets === 'object' ? parsed.tickets : {},
       };
       this.runtimeCache = { mtimeMs: stat.mtimeMs, size: stat.size, state: normalized };
-      return cloneRuntimeState(normalized);
+      return structuredClone(normalized);
     } catch {
       this.runtimeCache = null;
       return { tickets: {} };
@@ -133,7 +122,7 @@ export class TicketStore {
       this.runtimeCache = {
         mtimeMs: stat.mtimeMs,
         size: stat.size,
-        state: cloneRuntimeState(state),
+        state: structuredClone(state),
       };
     } catch {
       this.runtimeCache = null;
@@ -320,23 +309,6 @@ export function scanTickets(
   automation: DashboardAutomation = DEFAULT_AUTOMATION,
 ): DashboardSnapshot {
   return new TicketStore(ticketsRoot).scan(automation);
-}
-
-export function pruneCompletedTickets(ticketsRoot: string): string[] {
-  return new TicketStore(ticketsRoot).pruneCompleted();
-}
-
-export function moveTicketStatus(
-  ticketsRoot: string,
-  ticketId: string,
-  targetStatus: TicketStatus,
-  autoPrune = true,
-): TicketStatus | null {
-  return new TicketStore(ticketsRoot).move(ticketId, targetStatus, autoPrune)?.movedFrom ?? null;
-}
-
-export function createBacklogTicket(ticketsRoot: string, rawTitle: string): TicketSummary | null {
-  return new TicketStore(ticketsRoot).createBacklog(rawTitle);
 }
 
 /** Reads a markdown spec while guarding against directory traversal outside specsRoot. */

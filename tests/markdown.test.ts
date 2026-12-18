@@ -7,7 +7,7 @@ import {
   parseTicketMarkdown,
   serializeBacklogTicket,
   slugifyTitle,
-  upsertTicketField,
+  updateTicketEditableFields,
 } from '../src/markdown.ts';
 
 void test('parseTicketMarkdown extracts metadata, braced scopes, and criteria', () => {
@@ -50,20 +50,20 @@ void test('slugifyTitle and serializeBacklogTicket produce clean backlog files',
   assert.equal(backlogParsed.epic, 'Backlog');
 });
 
-void test('upsertTicketField inserts and updates metadata without clobbering body', () => {
+void test('updateTicketEditableFields inserts and updates metadata without clobbering body', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'agy-md-'));
   try {
     const file = join(tmp, 't.md');
     writeFileSync(file, '# Title\n\n- **Spec:** none\n\n## Acceptance Criteria\n- A\n', 'utf8');
-    upsertTicketField(file, 'Branch', 'ticket/t');
-    upsertTicketField(file, 'Branch', 'ticket/t-updated');
+    updateTicketEditableFields(file, { model: 'flash' });
+    updateTicketEditableFields(file, { model: 'pro' });
     const out = readFileSync(file, 'utf8');
-    assert.match(out, /- \*\*Branch:\*\* `ticket\/t-updated`/);
+    assert.match(out, /- \*\*Model:\*\* `pro`/);
     assert.match(out, /## Acceptance Criteria/);
 
-    upsertTicketField(file, 'Branch', '');
+    updateTicketEditableFields(file, { model: '' });
     const cleared = readFileSync(file, 'utf8');
-    assert.doesNotMatch(cleared, /- \*\*Branch:\*\*/);
+    assert.doesNotMatch(cleared, /- \*\*Model:\*\*/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

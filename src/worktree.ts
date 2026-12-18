@@ -96,6 +96,47 @@ async function releaseSlot(slotPath: string, baseBranch: string): Promise<void> 
   await runGit(slotPath, ['checkout', '--detach', baseBranch]);
 }
 
+async function addWorktree(
+  config: ProjectConfig,
+  worktreePath: string,
+  branch: string,
+  branchExists: boolean,
+  startPoint: string,
+): Promise<WorktreeInfo> {
+  const args = branchExists
+    ? ['worktree', 'add', worktreePath, branch]
+    : ['worktree', 'add', '-b', branch, worktreePath, startPoint];
+  await runGit(config.repoRoot, args);
+  if (config.worktreeSetupCommand.trim()) {
+    await runShellCommand(worktreePath, config.worktreeSetupCommand);
+  }
+  return { path: worktreePath, branch, created: true };
+}
+
+async function teardownWorktree(
+  config: ProjectConfig,
+  worktreePath: string,
+  baseBranch: string,
+  warnings: string[],
+): Promise<boolean> {
+  if (config.reuseWorktrees && isSlotPath(worktreePath)) {
+    try {
+      await releaseSlot(worktreePath, baseBranch);
+      return true;
+    } catch (err) {
+      warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
+      return false;
+    }
+  }
+  try {
+    await runGit(config.repoRoot, ['worktree', 'remove', '--force', worktreePath]);
+    return true;
+  } catch (err) {
+    warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
+    return false;
+  }
+}
+
 /** Returns the current base branch name of the host repository. */
 export async function getBaseBranch(repoRoot: string): Promise<string> {
   try {
@@ -169,14 +210,7 @@ export function ensureTicketWorktree(
       if (existsSync(slotPath)) {
         await rm(slotPath, { recursive: true, force: true });
       }
-      const addArgs = branchExists
-        ? ['worktree', 'add', slotPath, branch]
-        : ['worktree', 'add', '-b', branch, slotPath, startPoint];
-      await runGit(config.repoRoot, addArgs);
-      if (config.worktreeSetupCommand.trim()) {
-        await runShellCommand(slotPath, config.worktreeSetupCommand);
-      }
-      return { path: slotPath, branch, created: true };
+      return addWorktree(config, slotPath, branch, branchExists, startPoint);
     }
 
     const worktreePath = join(config.worktreesDir, ticketId);
@@ -184,14 +218,7 @@ export function ensureTicketWorktree(
       return { path: worktreePath, branch, created: false };
     }
     await mkdir(config.worktreesDir, { recursive: true });
-    const args = branchExists
-      ? ['worktree', 'add', worktreePath, branch]
-      : ['worktree', 'add', '-b', branch, worktreePath, startPoint];
-    await runGit(config.repoRoot, args);
-    if (config.worktreeSetupCommand.trim()) {
-      await runShellCommand(worktreePath, config.worktreeSetupCommand);
-    }
-    return { path: worktreePath, branch, created: true };
+    return addWorktree(config, worktreePath, branch, branchExists, startPoint);
   });
 }
 
@@ -348,19 +375,7 @@ export function mergeAndCleanupWorktree(
     }
 
     const warnings: string[] = [];
-    if (config.reuseWorktrees && isSlotPath(review.worktree)) {
-      try {
-        await releaseSlot(review.worktree, review.baseBranch);
-      } catch (err) {
-        warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
-      }
-    } else {
-      try {
-        await runGit(config.repoRoot, ['worktree', 'remove', '--force', review.worktree]);
-      } catch (err) {
-        warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
-      }
-    }
+    await teardownWorktree(config, review.worktree, review.baseBranch, warnings);
     try {
       await runGit(config.repoRoot, ['branch', '-d', review.branch]);
     } catch (err) {
@@ -393,21 +408,7 @@ export function cleanupTicketWorktree(
     let removedBranch = false;
 
     if (existsSync(worktreePath)) {
-      if (config.reuseWorktrees && isSlotPath(worktreePath)) {
-        try {
-          await releaseSlot(worktreePath, baseBranch);
-          removedWorktree = true;
-        } catch (err) {
-          warnings.push(`slot release: ${formatExecError(err, 'failed')}`);
-        }
-      } else {
-        try {
-          await runGit(config.repoRoot, ['worktree', 'remove', '--force', worktreePath]);
-          removedWorktree = true;
-        } catch (err) {
-          warnings.push(`worktree remove: ${formatExecError(err, 'failed')}`);
-        }
-      }
+      removedWorktree = await teardownWorktree(config, worktreePath, baseBranch, warnings);
     }
 
     let branchExists = false;
