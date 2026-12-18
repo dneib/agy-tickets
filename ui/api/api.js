@@ -1,119 +1,109 @@
 const specCache = new Map();
 
-async function postJson(path, payload) {
-    return fetch(path, {
+async function requestJson(path, options) {
+    try {
+        const res = await fetch(path, options);
+        const raw = await res.text();
+        let data = null;
+        try {
+            data = raw ? JSON.parse(raw) : null;
+        } catch {
+            // Fall back to plain text response
+        }
+        if (!res.ok) {
+            const error =
+                data && typeof data.error === 'string' ? data.error : raw || `HTTP ${res.status}`;
+            return { ok: false, error, data };
+        }
+        return { ok: true, data: data ?? {} };
+    } catch (err) {
+        return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Network request failed',
+            data: null,
+        };
+    }
+}
+
+function postApi(path, payload) {
+    return requestJson(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
     });
 }
 
-async function readErrorMessage(res) {
-    const raw = await res.text();
-    try {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.error === 'string') return parsed.error;
-    } catch {
-        // Fall back to plain text response
-    }
-    return raw;
-}
-
-export async function moveTicketApi(id, to) {
-    const res = await postJson('/api/move', { id, to });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function moveTicketApi(id, to) {
+    return postApi('/api/move', { id, to });
 }
 
 export async function spawnAgentApi(id, modelOverride) {
-    const res = await postJson('/api/spawn', modelOverride ? { id, model: modelOverride } : { id });
-    const raw = await res.text();
-    let data = null;
-    try {
-        data = raw ? JSON.parse(raw) : null;
-    } catch {
-        // Fall back to plain text response
+    const result = await postApi(
+        '/api/spawn',
+        modelOverride ? { id, model: modelOverride } : { id },
+    );
+    if (result.data && result.data.spawn) {
+        return { ok: result.ok, data: result.data };
     }
-    if (data && data.spawn) {
-        return { ok: res.ok, data };
-    }
-    if (!res.ok) {
-        const error =
-            data && typeof data.error === 'string' ? data.error : raw || `HTTP ${res.status}`;
-        return { ok: false, error };
-    }
-    return { ok: true, data: data ?? {} };
+    return result;
 }
 
-export async function spawnWaveApi() {
-    const res = await postJson('/api/spawn-wave', {});
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function spawnWaveApi() {
+    return postApi('/api/spawn-wave', {});
 }
 
-export async function mergeTicketApi(id) {
-    const res = await postJson('/api/merge', { id });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function mergeTicketApi(id) {
+    return postApi('/api/merge', { id });
 }
 
-export async function saveTicketEditsApi(id, patch) {
-    const res = await postJson('/api/update', { id, ...patch });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function saveTicketEditsApi(id, patch) {
+    return postApi('/api/update', { id, ...patch });
 }
 
 export async function loadReviewApi(id) {
-    const res = await fetch('/api/review?id=' + encodeURIComponent(id));
-    if (!res.ok) return null;
-    return await res.json();
+    const res = await requestJson(`/api/review?id=${encodeURIComponent(id)}`);
+    return res.ok ? res.data : null;
 }
 
-export async function triggerManualHandoffApi(id) {
-    const res = await postJson('/api/handoff', {
+export function triggerManualHandoffApi(id) {
+    return postApi('/api/handoff', {
         id,
         force: true,
         summary: 'Marked ready manually from dashboard',
     });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
 }
 
-export async function updateConfigApi(patch) {
-    const res = await postJson('/api/config', patch);
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function updateConfigApi(patch) {
+    return postApi('/api/config', patch);
 }
 
-export async function pruneDoneApi() {
-    const res = await fetch('/api/prune', { method: 'POST' });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function pruneDoneApi() {
+    return requestJson('/api/prune', { method: 'POST' });
 }
 
-export async function createBacklogApi(title) {
-    const res = await postJson('/api/create', { title });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function createBacklogApi(title) {
+    return postApi('/api/create', { title });
 }
 
 export async function loadSpecTextApi(specPath) {
     if (specCache.has(specPath)) return specCache.get(specPath);
-    const res = await fetch('/api/spec?path=' + encodeURIComponent(specPath));
-    const text = res.ok ? await res.text() : 'Spec preview unavailable.';
-    specCache.set(specPath, text);
-    return text;
+    try {
+        const res = await fetch(`/api/spec?path=${encodeURIComponent(specPath)}`);
+        const text = res.ok ? await res.text() : 'Spec preview unavailable.';
+        specCache.set(specPath, text);
+        return text;
+    } catch {
+        return 'Spec preview unavailable.';
+    }
 }
 
-export async function sendFollowupApi(id, message) {
-    const res = await postJson('/api/followup', { id, message });
-    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
-    return { ok: true, data: await res.json() };
+export function sendFollowupApi(id, message) {
+    return postApi('/api/followup', { id, message });
 }
 
 export async function fetchMetricsApi() {
-    const res = await fetch('/api/metrics');
-    return res.ok ? await res.json() : null;
+    const res = await requestJson('/api/metrics');
+    return res.ok ? res.data : null;
 }
 
 export function connectEvents({ onOpen, onLogs, onLog, onSnapshot, onError }) {

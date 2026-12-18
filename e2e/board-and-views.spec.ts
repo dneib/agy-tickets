@@ -32,9 +32,17 @@ test('empty states, view/model reload persistence, duplicate backlog slugs, and 
     await expect(page.locator('[data-ticket-id="backlog-fix-bug-2"]')).toBeVisible();
     await expect(page.locator('#backlog-count')).toHaveText('2');
 
-    // Promote first item to Todo
+    // Promote first item to Todo, and open second backlog item via keyboard Enter
     await page.click('[data-promote-id="backlog-fix-bug"]');
     await expect(page.locator('#backlog-count')).toHaveText('1');
+    const secondBacklogMain = page.locator(
+      '[data-ticket-id="backlog-fix-bug-2"] .backlog-row-main',
+    );
+    await secondBacklogMain.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#drawer-backdrop')).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#drawer-backdrop')).not.toHaveAttribute('open', '');
 
     // 3. Theme switcher (Dark / Light / System), model selector, & view mode persist across reloads
     await page.click('#theme-dark');
@@ -137,9 +145,13 @@ test('spec filtering, search, external disk watch auto-spawn, and command palett
     ).toBeVisible();
     await expect.poll(() => existsSync(join(ws.worktreesDir, 'alpha-T01-auth', '.git'))).toBe(true);
 
-    // Command palette Ctrl+K opens ticket drawer directly
+    // Command palette Ctrl+K opens ticket drawer directly and exposes combobox active descendant
     await page.keyboard.press('Control+k');
     await expect(page.locator('#cmd-dialog')).toHaveAttribute('open', '');
+    await expect(page.locator('#cmd-input')).toHaveAttribute('role', 'combobox');
+    await expect(page.locator('#cmd-input')).toHaveAttribute('aria-activedescendant', 'cmd-opt-0');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#cmd-input')).toHaveAttribute('aria-activedescendant', 'cmd-opt-1');
     await page.fill('#cmd-input', 'Billing webhook');
     await page.keyboard.press('Enter');
     await expect(page.locator('#drawer-title')).toHaveText('Billing webhook');

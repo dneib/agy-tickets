@@ -5,7 +5,13 @@
   align-items: start;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 1024px) {
+  .board-grid {
+    grid-template-columns: repeat(2, minmax(240px, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
   .board-grid {
     grid-template-columns: 1fr;
   }
@@ -15,11 +21,13 @@
   background: var(--surface-low);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 9px;
+  padding: 0 9px 9px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-height: 160px;
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
   transition:
     border-color 120ms ease,
     background 120ms ease;
@@ -27,22 +35,18 @@
 
 .col.drag-over {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-low));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--surface-low));
 }
 
 .col-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: inherit;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 6px;
-}
-
-.col-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
-  font-weight: 600;
+  padding: 13px 6px 4px;
 }
 
 .card {
@@ -62,7 +66,8 @@
   transition:
     border-color 120ms ease,
     background 120ms ease,
-    box-shadow 120ms ease;
+    box-shadow 120ms ease,
+    opacity 120ms ease;
 }
 
 .card:hover {
@@ -71,6 +76,10 @@
   box-shadow:
     inset 0 1px 0 var(--hairline-top),
     var(--shadow-sm);
+}
+
+.card.dragging {
+  opacity: 0.45;
 }
 
 .card.selected {
@@ -86,6 +95,7 @@
 }
 
 .card-title {
+  display: block;
   margin: 0;
   font-size: 13px;
   font-weight: 550;

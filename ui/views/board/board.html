@@ -5,7 +5,7 @@
 <template id="board-column">
   <section class="col">
     <div class="col-head">
-      <span class="col-title"></span>
+      <h2 class="section-title col-title"></h2>
       <span class="col-count"></span>
     </div>
   </section>
@@ -13,14 +13,14 @@
 
 <template id="board-card">
   <button type="button" draggable="true" class="card">
-    <div class="card-top">
+    <span class="card-top">
       <span class="issue-key-wrap">
         <span class="card-status-icon"></span>
         <span class="card-key"></span>
       </span>
       <span class="card-status-badge"></span>
-    </div>
-    <h2 class="card-title"></h2>
-    <div class="tag-row card-tags"></div>
+    </span>
+    <span class="card-title"></span>
+    <span class="tag-row card-tags"></span>
   </button>
 </template>

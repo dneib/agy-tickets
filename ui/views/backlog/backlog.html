@@ -3,13 +3,15 @@
 </template>
 
 <template id="backlog-row">
-  <div role="button" tabindex="0" class="list-row">
-    <span class="backlog-status-icon"></span>
-    <span class="row-key"></span>
-    <span class="row-title"></span>
-    <span class="row-hide-sm backlog-spec"></span>
-    <span class="row-hide-sm updated-label"></span>
-    <button type="button" class="promote-btn" data-promote-id="">→ Todo</button>
+  <div class="list-row backlog-row">
+    <button type="button" class="backlog-row-main">
+      <span class="backlog-status-icon"></span>
+      <span class="row-key"></span>
+      <span class="row-title"></span>
+      <span class="row-hide-sm backlog-spec"></span>
+      <span class="row-hide-sm updated-label"></span>
+    </button>
+    <button type="button" class="btn" data-promote-id="">→ Todo</button>
   </div>
 </template>
 

@@ -13,6 +13,7 @@
     <title>Issues · Live Ticket Dashboard</title>
     <link rel="stylesheet" href="/app/app.css" />
     <link rel="stylesheet" href="/drawer/drawer.css" />
+    <link rel="stylesheet" href="/keyboard/shortcuts-dialog.css" />
     <link rel="stylesheet" href="/palette/palette.css" />
     <link rel="stylesheet" href="/ui-helpers/ui-helpers.css" />
     <link rel="stylesheet" href="/views/board/board.css" />
@@ -20,6 +21,7 @@
     <link rel="stylesheet" href="/views/backlog/backlog.css" />
   </head>
   <body>
+    <a href="#workspace" class="skip-link visually-hidden">Skip to board</a>
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
@@ -28,12 +30,12 @@
             <rect x="9" y="2" width="5" height="8" rx="1.5" opacity=".65" />
           </svg>
         </div>
-        <div class="crumb">
+        <h1 class="crumb">
           <span id="project-name">Workspace</span>
-          <span class="crumb-sep">/</span>
+          <span class="crumb-sep" aria-hidden="true">/</span>
           <span>Issues</span>
-        </div>
-        <span id="live" class="live-badge"
+        </h1>
+        <span id="live" class="live-badge" role="status"
           ><span class="live-dot"></span><span id="live-label">Connecting</span></span
         >
       </div>
@@ -54,37 +56,65 @@
           </svg>
           <span id="cycle-text">0 / 0</span>
         </div>
-        <select id="model-select" class="model-select" aria-label="Agent model">
-          <optgroup label="Gemini 4">
-            <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
-            <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
-            <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
-            <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
-            <option value="gemini-4-neon-high">Gemini 4 Neon (High)</option>
-            <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
-            <option value="gemini-4-carbon-high">Gemini 4 Carbon (High)</option>
-            <option value="gemini-4-argon">Gemini 4 Argon</option>
-          </optgroup>
-          <optgroup label="Tier Aliases">
-            <option value="flash_lite">Flash Lite (alias)</option>
-            <option value="flash">Flash (alias)</option>
-            <option value="pro">Pro (alias)</option>
-          </optgroup>
-        </select>
-        <button id="spawn-wave-btn" type="button" class="prune-btn">Spawn wave</button>
-        <button id="auto-spawn-btn" type="button" class="prune-btn" aria-pressed="false">
-          Auto-spawn: Off
-        </button>
-        <button id="notify-btn" type="button" class="prune-btn" aria-pressed="false">
-          Alerts: Off
-        </button>
-        <button id="logs-btn" type="button" class="prune-btn" aria-pressed="false">
-          Logs <span id="logs-count" class="col-count">0</span>
-        </button>
-        <button id="cmd-btn" type="button" class="prune-btn" title="Command palette">
-          Palette
-        </button>
-        <button id="prune-done" type="button" class="prune-btn" hidden>Prune done</button>
+        <div class="topbar-group" role="group" aria-label="Automation controls">
+          <select id="model-select" class="model-select" aria-label="Agent model">
+            <optgroup label="Gemini 4">
+              <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
+              <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
+              <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
+              <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
+              <option value="gemini-4-neon-high">Gemini 4 Neon (High)</option>
+              <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+              <option value="gemini-4-carbon-high">Gemini 4 Carbon (High)</option>
+              <option value="gemini-4-argon">Gemini 4 Argon</option>
+            </optgroup>
+            <optgroup label="Tier Aliases">
+              <option value="flash_lite">Flash Lite (alias)</option>
+              <option value="flash">Flash (alias)</option>
+              <option value="pro">Pro (alias)</option>
+            </optgroup>
+          </select>
+          <button id="spawn-wave-btn" type="button" class="btn">Spawn wave</button>
+          <button id="auto-spawn-btn" type="button" class="btn" aria-pressed="false">
+            Auto-spawn: Off
+          </button>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <div class="topbar-group" role="group" aria-label="Workspace utilities">
+          <button id="notify-btn" type="button" class="btn" aria-pressed="false">
+            Alerts: Off
+          </button>
+          <button
+            id="logs-btn"
+            type="button"
+            class="btn"
+            aria-pressed="false"
+            data-shortcut-id="toggleLogs"
+          >
+            Logs <span id="logs-count" class="col-count">0</span>
+          </button>
+          <button
+            id="cmd-btn"
+            type="button"
+            class="btn"
+            aria-keyshortcuts="Control+K Meta+K"
+            data-shortcut-id="palette"
+          >
+            Palette <kbd class="kbd-hint" data-shortcut-hint>⌘K</kbd>
+          </button>
+          <button
+            id="shortcuts-btn"
+            type="button"
+            class="btn"
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts"
+            data-shortcut-id="help"
+          >
+            ?
+          </button>
+          <button id="prune-done" type="button" class="btn" hidden>Prune done</button>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
         <div class="segmented" role="group" aria-label="View mode">
           <button id="view-board" type="button" class="seg-btn" aria-pressed="true">Board</button>
           <button id="view-list" type="button" class="seg-btn" aria-pressed="false">List</button>
@@ -96,6 +126,7 @@
           <button
             id="theme-system"
             type="button"
+            aria-label="System theme"
             class="seg-btn"
             aria-pressed="true"
             title="System theme"
@@ -116,6 +147,7 @@
           <button
             id="theme-light"
             type="button"
+            aria-label="Light theme"
             class="seg-btn"
             aria-pressed="false"
             title="Light theme"
@@ -139,6 +171,7 @@
           <button
             id="theme-dark"
             type="button"
+            aria-label="Dark theme"
             class="seg-btn"
             aria-pressed="false"
             title="Dark theme"
@@ -172,6 +205,7 @@
             fill="none"
             stroke="currentColor"
             stroke-width="1.7"
+            aria-hidden="true"
           >
             <circle cx="7" cy="7" r="4.8" />
             <path d="M10.8 10.8L14 14" />
@@ -180,8 +214,9 @@
             id="filter"
             class="search-input"
             type="search"
-            placeholder="Filter issues..."
+            placeholder="Filter issues... (/)"
             aria-label="Filter issues"
+            data-shortcut-id="filter"
           />
         </div>
         <div id="spec-pills" class="spec-pills" role="group" aria-label="Filter by spec"></div>
@@ -200,28 +235,34 @@
           placeholder="Add idea, bug, or task to backlog..."
           aria-label="New backlog ticket title"
         />
-        <button type="submit" class="backlog-submit">Add</button>
+        <button type="submit" class="btn btn-primary">Add</button>
       </form>
     </div>
 
-    <main id="workspace" class="workspace"></main>
+    <main id="workspace" class="workspace" tabindex="-1" aria-label="Tickets"></main>
 
     <section id="log-panel" class="log-panel" hidden aria-label="Live event logs">
       <div class="log-head">
         <div class="tag-row">
-          <span class="col-title">Live Event Logs</span>
+          <span class="section-title">Live Event Logs</span>
           <span id="metrics-summary" class="updated-label"></span>
         </div>
         <div class="tag-row">
-          <button id="logs-clear" type="button" class="drawer-close">Clear</button>
-          <button id="logs-close" type="button" class="drawer-close">Close</button>
+          <button id="logs-clear" type="button" class="btn">Clear</button>
+          <button id="logs-close" type="button" class="btn">Close</button>
         </div>
       </div>
-      <div id="log-entries" class="log-entries mono"></div>
+      <div
+        id="log-entries"
+        class="log-entries mono"
+        role="log"
+        aria-label="Event log entries"
+      ></div>
     </section>
 
     <div id="drawer-host"></div>
     <div id="palette-host"></div>
+    <div id="shortcuts-host"></div>
 
     <script type="module" src="/app/app.js"></script>
   </body>

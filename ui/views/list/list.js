@@ -1,10 +1,10 @@
 import {
     agentBadge,
+    categoryTag,
     cloneTemplate,
     esc,
     relTime,
     shortSpec,
-    categoryTag,
     statusBadge,
     statusIcon,
     ticketToneIndex,
@@ -43,24 +43,24 @@ export function renderList({ workspaceEl, items, latest, selectedTicketId, templ
                 row.querySelector('.row-key').textContent = ticket.key;
                 row.querySelector('.row-title').textContent = ticket.title;
                 const tags = row.querySelector('.list-tags');
-                tags.innerHTML = ticket.conversationId
-                    ? '<span style="margin-right:4px">' + agentBadge(ticket, latest) + '</span>'
-                    : '';
-                if (ticket.implementedIn)
+                tags.innerHTML = ticket.conversationId ? agentBadge(ticket, latest) : '';
+                if (ticket.implementedIn) {
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag mono" style="margin-right:4px">' +
-                            esc(ticket.implementedIn) +
-                            '</span>',
+                        `<span class="tag mono">${esc(ticket.implementedIn)}</span>`,
                     );
+                }
                 if (ticket.scope.length) tags.insertAdjacentHTML('beforeend', categoryTag(ticket));
-                else if (ticket.spec)
+                else if (ticket.spec) {
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>',
+                        `<span class="tag">${esc(shortSpec(ticket.spec))}</span>`,
                     );
+                }
                 row.querySelector('.list-status-badge').innerHTML = statusBadge(ticket);
-                row.querySelector('.updated-label').textContent = relTime(ticket.updatedAt);
+                const updatedEl = row.querySelector('.updated-label');
+                updatedEl.dataset.relIso = ticket.updatedAt;
+                updatedEl.textContent = relTime(ticket.updatedAt);
                 view.appendChild(row);
             }
         }

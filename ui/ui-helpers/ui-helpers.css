@@ -1,7 +1,7 @@
 .toast {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  inset: auto 18px 18px auto;
+  margin: 0;
   z-index: 80;
   max-width: 420px;
   background: var(--surface);
@@ -13,6 +13,13 @@
     var(--shadow-lg);
   color: var(--text);
   font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast[hidden] {
+  display: none;
 }
 
 .toast.error {

@@ -5,10 +5,15 @@
         id="cmd-input"
         class="cmd-input"
         type="search"
+        role="combobox"
+        aria-label="Search commands or tickets"
+        aria-expanded="true"
+        aria-controls="cmd-list"
+        aria-autocomplete="list"
         placeholder="Jump to ticket or run action..."
         autocomplete="off"
       />
-      <div id="cmd-list" class="cmd-list"></div>
+      <div id="cmd-list" class="cmd-list" role="listbox" aria-label="Command results"></div>
     </div>
   </dialog>
 </template>

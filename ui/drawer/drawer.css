@@ -1,19 +1,23 @@
 .drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  background: light-dark(rgba(15, 23, 42, 0.32), rgba(4, 6, 10, 0.62));
-  backdrop-filter: blur(2px);
-  display: none;
-  justify-content: flex-end;
-  z-index: 50;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: min(520px, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  overflow: visible;
 }
 
-.drawer-backdrop.open {
-  display: flex;
+.drawer-backdrop::backdrop {
+  background: light-dark(rgba(15, 23, 42, 0.32), rgba(4, 6, 10, 0.62));
+  backdrop-filter: blur(2px);
 }
 
 .drawer {
-  width: min(520px, 100vw);
+  width: 100%;
   height: 100%;
   background: var(--surface);
   border-left: 1px solid var(--border);
@@ -31,26 +35,6 @@
   background: var(--surface-low);
 }
 
-.drawer-close {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 7px;
-  padding: 4px 9px;
-  cursor: pointer;
-  color: var(--text-2);
-  font-size: 12px;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
-}
-
-.drawer-close:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
 .drawer-body {
   flex: 1 1 auto;
   overflow: auto;
@@ -58,6 +42,13 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.drawer-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .drawer-title {
@@ -87,7 +78,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface-low);
   border-radius: 7px;
   padding: 5px 10px;
@@ -102,7 +93,7 @@
 
 .status-opt:hover {
   background: var(--surface-hover);
-  border-color: var(--border-strong);
+  border-color: var(--border-input);
 }
 
 .status-opt[aria-pressed='true'] {
@@ -169,28 +160,39 @@
   gap: 10px;
 }
 
+.followup-form {
+  margin-top: 8px;
+}
+
+.followup-input {
+  flex: 1 1 auto;
+}
+
+.field-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+
 .edit-input,
 .edit-textarea {
   width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   background: var(--surface-low);
   color: var(--text);
   border-radius: 7px;
   padding: 6px 9px;
   font: inherit;
   font-size: 12.5px;
-  outline: none;
-  transition:
-    border-color 120ms ease,
-    box-shadow 120ms ease;
+  transition: border-color 120ms ease;
 }
 
 .edit-input:focus,
 .edit-textarea:focus {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .edit-textarea {

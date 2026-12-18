@@ -1,25 +1,36 @@
 import {
     connectEvents,
     createBacklogApi,
-    fetchMetricsApi,
     mergeTicketApi,
     moveTicketApi,
     pruneDoneApi,
     saveTicketEditsApi,
+    sendFollowupApi,
     spawnAgentApi,
     spawnWaveApi,
-    sendFollowupApi,
     triggerManualHandoffApi,
     updateConfigApi,
 } from '../api/api.js';
-import { renderDrawer } from '../drawer/drawer.js';
+import { createDrawer } from '../drawer/drawer.js';
+import {
+    applyRovingTabindex,
+    attachWorkspaceNavigation,
+    getWorkspaceTicketFocusEl,
+    stepWorkspaceTicket,
+} from '../keyboard/roving-nav.js';
+import { createShortcutsDialog } from '../keyboard/shortcuts-dialog.js';
+import { createShortcutManager, isEditableTarget } from '../keyboard/shortcuts.js';
+import { createLogPanel } from '../logs/logs.js';
+import { createNotifier } from '../notifications/notifications.js';
 import { createCommandPalette } from '../palette/palette.js';
 import {
     cloneTemplate,
     createToast,
     esc,
     loadTemplates,
+    relTime,
     shortSpec,
+    withPending,
 } from '../ui-helpers/ui-helpers.js';
 import { renderBacklog } from '../views/backlog/backlog.js';
 import { renderBoard } from '../views/board/board.js';
@@ -36,6 +47,7 @@ const [
     backlogTemplates,
     drawerTemplates,
     paletteTemplates,
+    shortcutsTemplates,
     helperTemplates,
 ] = await Promise.all([
     loadTemplates('views/board/board.html'),
@@ -43,12 +55,16 @@ const [
     loadTemplates('views/backlog/backlog.html'),
     loadTemplates('drawer/drawer.html'),
     loadTemplates('palette/palette.html'),
+    loadTemplates('keyboard/shortcuts-dialog.html'),
     loadTemplates('ui-helpers/ui-helpers.html'),
 ]);
 document.querySelector('#drawer-host')?.replaceChildren(cloneTemplate(drawerTemplates, 'drawer'));
 document
     .querySelector('#palette-host')
     ?.replaceChildren(cloneTemplate(paletteTemplates, 'palette'));
+document
+    .querySelector('#shortcuts-host')
+    ?.replaceChildren(cloneTemplate(shortcutsTemplates, 'shortcuts-dialog'));
 document.querySelector('#toast-host')?.replaceChildren(cloneTemplate(helperTemplates, 'toast'));
 const workspaceEl = el('workspace');
 const projectNameEl = el('project-name');
@@ -75,6 +91,7 @@ const autoSpawnBtn = el('auto-spawn-btn');
 const notifyBtn = el('notify-btn');
 const logsBtn = el('logs-btn');
 const cmdBtn = el('cmd-btn');
+const shortcutsBtn = el('shortcuts-btn');
 const logsCountEl = el('logs-count');
 const metricsSummaryEl = el('metrics-summary');
 const logPanelEl = el('log-panel');
@@ -97,9 +114,9 @@ const savedViewMode = localStorage.getItem('ticketsViewMode');
 let viewMode = savedViewMode && savedViewMode in VIEWS ? savedViewMode : 'board';
 let selectedSpec = 'all';
 let selectedTicketId = null;
+let focusedTicketId = null;
 let editingTicketId = null;
 let draggedTicketId = null;
-let logsOpen = localStorage.getItem('ticketsLogsOpen') === 'true';
 const savedTheme = localStorage.getItem('ticketsTheme');
 let themeMode = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system';
 function applyTheme(next) {
@@ -116,74 +133,58 @@ function applyTheme(next) {
     themeDarkBtn.setAttribute('aria-pressed', String(themeMode === 'dark'));
 }
 applyTheme(themeMode);
-let alertsEnabled = localStorage.getItem('ticketsAlerts') === 'true';
-const logLines = [];
+const logPanel = createLogPanel({
+    panelEl: logPanelEl,
+    entriesEl: logEntriesEl,
+    countEl: logsCountEl,
+    toggleBtn: logsBtn,
+    clearBtn: logsClearBtn,
+    closeBtn: logsCloseBtn,
+    metricsEl: metricsSummaryEl,
+});
+const notifier = createNotifier({ notifyBtn, showToast });
 const reviewCache = new Map();
-function appendLogEntry(entry, renderNow = true) {
-    logLines.push(entry.line);
-    if (logLines.length > 200) logLines.shift();
-    logsCountEl.textContent = String(logLines.length);
-    if (!renderNow) return;
-    const row = document.createElement('div');
-    row.className = 'log-line';
-    row.textContent = entry.line;
-    logEntriesEl.appendChild(row);
-    if (logEntriesEl.children.length > 200 && logEntriesEl.firstChild) {
-        logEntriesEl.removeChild(logEntriesEl.firstChild);
-    }
-    logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
-}
-function setLogsOpen(next) {
-    logsOpen = next;
-    localStorage.setItem('ticketsLogsOpen', String(next));
-    logPanelEl.hidden = !next;
-    logsBtn.setAttribute('aria-pressed', String(next));
-    if (next) logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
-}
-setLogsOpen(logsOpen);
-function updateNotifyButton() {
-    const active =
-        alertsEnabled &&
-        typeof Notification !== 'undefined' &&
-        Notification.permission === 'granted';
-    notifyBtn.setAttribute('aria-pressed', String(active));
-    notifyBtn.textContent = 'Alerts: ' + (active ? 'On' : 'Off');
-}
-updateNotifyButton();
-function maybeNotify(entry) {
-    if (
-        !alertsEnabled ||
-        typeof Notification === 'undefined' ||
-        Notification.permission !== 'granted'
-    )
-        return;
-    if (entry.event === 'agent.handoff' && entry.fields['reason'] === 'stale') {
-        new Notification('Stale Agent Alert: ' + (entry.fields['ticket'] || ''), {
-            body: 'Agent idle past stale threshold without handoff',
-        });
-    } else if (entry.event === 'agent.handoff') {
-        new Notification('Ticket Handoff: ' + (entry.fields['ticket'] || ''), {
-            body:
-                'Reason: ' +
-                (entry.fields['reason'] || 'handoff') +
-                (entry.fields['commit'] ? ' (' + entry.fields['commit'] + ')' : ''),
-        });
-    } else if (entry.event === 'ticket.claim') {
-        new Notification('Ticket Claimed: ' + (entry.fields['ticket'] || ''), {
-            body: 'Moved to In Progress while Auto-spawn is Off',
-        });
+function closeDrawer() {
+    const prevId = selectedTicketId;
+    const focusInsideDrawer =
+        document.activeElement instanceof Node && drawerBackdropEl.contains(document.activeElement);
+    selectedTicketId = null;
+    editingTicketId = null;
+    if (prevId) focusedTicketId = prevId;
+    if (latest) render(latest);
+    if (focusInsideDrawer && prevId) {
+        getWorkspaceTicketFocusEl(workspaceEl, prevId)?.focus({ preventScroll: true });
     }
 }
-async function refreshMetrics() {
-    try {
-        const m = await fetchMetricsApi();
-        if (!m) return;
-        const avgSec = m.avgCycleMs ? Math.round(m.avgCycleMs / 1000) + 's avg' : 'no cycles yet';
-        metricsSummaryEl.textContent = m.totalCompleted + ' completed · ' + avgSec;
-    } catch {
-        // Ignore metrics fetch error
-    }
-}
+const drawer = createDrawer({
+    backdropEl: drawerBackdropEl,
+    keyEl: drawerKeyEl,
+    bodyEl: drawerBodyEl,
+    closeEl: drawerCloseEl,
+    reviewCache,
+    actions: {
+        spawnAgent,
+        sendFollowup,
+        triggerManualHandoff,
+        mergeTicketWorktree,
+        saveTicketEdits,
+        moveTicket,
+        closeDrawer,
+        toggleEdit: (id) => {
+            editingTicketId = editingTicketId === id ? null : id;
+            drawDrawer();
+        },
+        selectTicket: (id) => {
+            selectedTicketId = id;
+            drawDrawer();
+        },
+        clearSelected: () => {
+            selectedTicketId = null;
+        },
+        getSelectedId: () => selectedTicketId,
+        rerenderDrawer: drawDrawer,
+    },
+});
 function filteredTickets(snapshot) {
     const query = filterEl.value.trim().toLowerCase();
     return snapshot.tickets.filter((t) => {
@@ -327,38 +328,27 @@ async function createBacklogItem(title) {
     render(result.data);
 }
 function drawDrawer() {
-    renderDrawer({
-        backdropEl: drawerBackdropEl,
-        keyEl: drawerKeyEl,
-        bodyEl: drawerBodyEl,
+    drawer.render({
         latest,
         selectedTicketId,
         editingTicketId,
-        reviewCache,
-        actions: {
-            spawnAgent,
-            sendFollowup,
-            triggerManualHandoff,
-            mergeTicketWorktree,
-            saveTicketEdits,
-            moveTicket,
-            toggleEdit: (id) => {
-                editingTicketId = editingTicketId === id ? null : id;
-                drawDrawer();
-            },
-            selectTicket: (id) => {
-                selectedTicketId = id;
-                drawDrawer();
-            },
-            clearSelected: () => {
-                selectedTicketId = null;
-            },
-            getSelectedId: () => selectedTicketId,
-            rerenderDrawer: drawDrawer,
-        },
     });
 }
 function render(snapshot) {
+    const activeEl = document.activeElement;
+    const prevSpec =
+        activeEl instanceof Element && specPillsEl.contains(activeEl)
+            ? activeEl.getAttribute('data-spec')
+            : null;
+    const prevWorkspaceHost =
+        activeEl instanceof Element && workspaceEl.contains(activeEl)
+            ? activeEl.closest('[data-ticket-id]')
+            : null;
+    const prevWorkspaceTicketId = prevWorkspaceHost?.getAttribute('data-ticket-id') ?? null;
+    const prevPromoteFocus = Boolean(
+        activeEl instanceof Element && activeEl.hasAttribute('data-promote-id'),
+    );
+
     latest = snapshot;
     projectNameEl.textContent = snapshot.projectName;
     const activeTotal = snapshot.counts.todo + snapshot.counts.inProgress + snapshot.counts.done;
@@ -433,6 +423,26 @@ function render(snapshot) {
         onMoveTicket: moveTicket,
     });
 
+    const activeTicketEl = applyRovingTabindex(workspaceEl, viewMode, focusedTicketId);
+    if (activeTicketEl) {
+        const activeId = activeTicketEl.closest('[data-ticket-id]')?.getAttribute('data-ticket-id');
+        if (activeId) focusedTicketId = activeId;
+    }
+
+    if (prevSpec !== null) {
+        specPillsEl
+            .querySelector(`[data-spec="${CSS.escape(prevSpec)}"]`)
+            ?.focus({ preventScroll: true });
+    } else if (prevWorkspaceTicketId) {
+        const host = workspaceEl.querySelector(
+            `[data-ticket-id="${CSS.escape(prevWorkspaceTicketId)}"]`,
+        );
+        const restoreTarget = prevPromoteFocus
+            ? host?.querySelector('[data-promote-id]')
+            : getWorkspaceTicketFocusEl(workspaceEl, prevWorkspaceTicketId);
+        (restoreTarget ?? activeTicketEl)?.focus({ preventScroll: true });
+    }
+
     drawDrawer();
 }
 const palette = createCommandPalette({
@@ -453,7 +463,16 @@ const palette = createCommandPalette({
                 hint: 'Cleanup',
                 run: () => void pruneDoneTickets(),
             },
-            { label: 'Action: Toggle Live Logs', hint: 'Logs', run: () => setLogsOpen(!logsOpen) },
+            {
+                label: 'Action: Toggle Live Logs',
+                hint: 'Logs',
+                run: () => logPanel.setOpen(!logPanel.isOpen()),
+            },
+            {
+                label: 'Action: Keyboard Shortcuts',
+                hint: 'Config',
+                run: () => shortcutsDialog.open(),
+            },
             { label: 'View: Board', hint: 'Kanban', run: () => setViewMode('board') },
             { label: 'View: List', hint: 'Grouped', run: () => setViewMode('list') },
             { label: 'View: Backlog', hint: 'Queue', run: () => setViewMode('backlog') },
@@ -481,15 +500,127 @@ const palette = createCommandPalette({
             .slice(0, 14);
     },
 });
-document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
+const shortcutManager = createShortcutManager({
+    onChange: () => shortcutManager.syncAriaKeyShortcuts(),
+});
+shortcutManager.syncAriaKeyShortcuts();
+const shortcutsDialog = createShortcutsDialog({
+    dialogEl: el('shortcuts-dialog'),
+    groupsEl: el('shortcuts-groups'),
+    resetBtn: el('shortcuts-reset'),
+    closeBtn: el('shortcuts-close'),
+    manager: shortcutManager,
+});
+attachWorkspaceNavigation({
+    workspaceEl,
+    getViewMode: () => viewMode,
+    onFocusTicket: (id) => {
+        focusedTicketId = id;
+    },
+});
+
+function stepDrawerTicket(delta) {
+    if (!latest || !selectedTicketId) return;
+    const items = filteredTickets(latest);
+    if (!items.length) return;
+    const idx = items.findIndex((t) => t.id === selectedTicketId);
+    const nextIdx = idx === -1 ? 0 : (idx + delta + items.length) % items.length;
+    selectedTicketId = items[nextIdx].id;
+    focusedTicketId = selectedTicketId;
+    editingTicketId = null;
+    render(latest);
+}
+
+const SHORTCUT_HANDLERS = {
+    palette: () => {
         if (palette.isOpen()) palette.close();
         else palette.open();
-    } else if (e.key === 'Escape' && selectedTicketId && !palette.isOpen()) {
-        selectedTicketId = null;
-        editingTicketId = null;
+    },
+    filter: () => {
+        filterEl.focus();
+        filterEl.select();
+    },
+    nextTicket: () => {
+        if (drawer.isOpen()) stepDrawerTicket(1);
+        else {
+            const id = stepWorkspaceTicket(workspaceEl, viewMode, focusedTicketId, 1);
+            if (id) focusedTicketId = id;
+        }
+    },
+    prevTicket: () => {
+        if (drawer.isOpen()) stepDrawerTicket(-1);
+        else {
+            const id = stepWorkspaceTicket(workspaceEl, viewMode, focusedTicketId, -1);
+            if (id) focusedTicketId = id;
+        }
+    },
+    toggleLogs: () => logPanel.setOpen(!logPanel.isOpen()),
+    help: () => {
+        if (shortcutsDialog.isOpen()) shortcutsDialog.close();
+        else shortcutsDialog.open();
+    },
+    drawerFollowup: () => {
+        const input = drawerBodyEl.querySelector('#followup-input');
+        if (input instanceof HTMLInputElement) input.focus();
+    },
+    drawerEdit: () => drawerBodyEl.querySelector('#drawer-edit-btn')?.click(),
+};
+
+document.addEventListener('keydown', (e) => {
+    if (shortcutsDialog.isOpen()) return;
+    const drawerOpen = drawer.isOpen();
+    const action = shortcutManager.matchEvent(e, { drawerOpen });
+
+    if (action === 'palette') {
+        e.preventDefault();
+        SHORTCUT_HANDLERS.palette();
+        return;
+    }
+    if (palette.isOpen()) return;
+
+    if (action && SHORTCUT_HANDLERS[action]) {
+        e.preventDefault();
+        SHORTCUT_HANDLERS[action]();
+        return;
+    }
+
+    if (drawerOpen) return;
+
+    if (e.key === 'Escape' && selectedTicketId) {
+        closeDrawer();
+        return;
+    }
+
+    if (
+        !e.defaultPrevented &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        !isEditableTarget(e.target) &&
+        !(e.target instanceof Element && workspaceEl.contains(e.target)) &&
+        !(e.target instanceof Element && logPanelEl.contains(e.target))
+    ) {
+        const target = applyRovingTabindex(workspaceEl, viewMode, focusedTicketId);
+        if (target) {
+            e.preventDefault();
+            target.focus({ preventScroll: true });
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const id = target.closest('[data-ticket-id]')?.getAttribute('data-ticket-id');
+            if (id) focusedTicketId = id;
+        }
+    }
+});
+
+filterEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (filterEl.value) {
+        filterEl.value = '';
         if (latest) render(latest);
+    } else {
+        filterEl.blur();
+        applyRovingTabindex(workspaceEl, viewMode, focusedTicketId)?.focus({ preventScroll: true });
     }
 });
 function setViewMode(mode) {
@@ -500,7 +631,8 @@ function setViewMode(mode) {
 backlogFormEl.addEventListener('submit', (e) => {
     e.preventDefault();
     const title = backlogInputEl.value.trim();
-    if (title) void createBacklogItem(title);
+    const submitBtn = backlogFormEl.querySelector('button[type="submit"]');
+    if (title) void withPending(submitBtn, () => createBacklogItem(title));
 });
 viewBoardBtn.addEventListener('click', () => setViewMode('board'));
 viewListBtn.addEventListener('click', () => setViewMode('list'));
@@ -509,44 +641,18 @@ themeSystemBtn.addEventListener('click', () => applyTheme('system'));
 themeLightBtn.addEventListener('click', () => applyTheme('light'));
 themeDarkBtn.addEventListener('click', () => applyTheme('dark'));
 spawnWaveBtn.addEventListener('click', () => {
-    void spawnWave();
+    void withPending(spawnWaveBtn, () => spawnWave());
 });
 autoSpawnBtn.addEventListener('click', () => {
     void toggleAutoSpawn();
 });
-notifyBtn.addEventListener('click', async () => {
-    if (typeof Notification === 'undefined') {
-        showToast('Browser notifications not supported here', true);
-        return;
-    }
-    if (!alertsEnabled && Notification.permission !== 'granted') {
-        const perm = await Notification.requestPermission();
-        if (perm !== 'granted') {
-            showToast('Notification permission denied', true);
-            return;
-        }
-    }
-    alertsEnabled = !alertsEnabled;
-    localStorage.setItem('ticketsAlerts', String(alertsEnabled));
-    updateNotifyButton();
-});
 cmdBtn.addEventListener('click', () => palette.open());
+shortcutsBtn.addEventListener('click', () => shortcutsDialog.open());
 modelSelectEl.addEventListener('change', () => {
     void setAgentModel(modelSelectEl.value);
 });
-logsBtn.addEventListener('click', () => {
-    setLogsOpen(!logsOpen);
-});
-logsCloseBtn.addEventListener('click', () => {
-    setLogsOpen(false);
-});
-logsClearBtn.addEventListener('click', () => {
-    logLines.length = 0;
-    logEntriesEl.innerHTML = '';
-    logsCountEl.textContent = '0';
-});
 pruneDoneBtn.addEventListener('click', () => {
-    void pruneDoneTickets();
+    void withPending(pruneDoneBtn, () => pruneDoneTickets());
 });
 filterEl.addEventListener('input', () => {
     if (latest) render(latest);
@@ -560,40 +666,31 @@ specPillsEl.addEventListener('click', (e) => {
 workspaceEl.addEventListener('click', (e) => {
     const target = e.target instanceof Element ? e.target.closest('[data-ticket-id]') : null;
     if (!target) return;
-    selectedTicketId = target.getAttribute('data-ticket-id');
+    const id = target.getAttribute('data-ticket-id');
+    selectedTicketId = id;
+    if (id) focusedTicketId = id;
     if (latest) render(latest);
 });
 workspaceEl.addEventListener('dragstart', (e) => {
     const target = e.target instanceof Element ? e.target.closest('[data-ticket-id]') : null;
     if (!target) return;
     draggedTicketId = target.getAttribute('data-ticket-id');
+    target.classList.add('dragging');
 });
-drawerCloseEl.addEventListener('click', () => {
-    selectedTicketId = null;
-    editingTicketId = null;
-    if (latest) render(latest);
-});
-drawerBackdropEl.addEventListener('click', (e) => {
-    if (e.target === drawerBackdropEl) {
-        selectedTicketId = null;
-        editingTicketId = null;
-        if (latest) render(latest);
-    }
+workspaceEl.addEventListener('dragend', (e) => {
+    const target = e.target instanceof Element ? e.target.closest('[data-ticket-id]') : null;
+    if (target) target.classList.remove('dragging');
 });
 connectEvents({
     onOpen: () => {
         liveEl.classList.add('connected');
         liveLabelEl.textContent = 'Live';
-        void refreshMetrics();
+        void logPanel.refreshMetrics();
     },
-    onLogs: (entries) => {
-        logLines.length = 0;
-        logEntriesEl.innerHTML = '';
-        for (const entry of entries) appendLogEntry(entry, true);
-    },
+    onLogs: (entries) => logPanel.replaceAll(entries),
     onLog: (entry) => {
-        appendLogEntry(entry, true);
-        maybeNotify(entry);
+        logPanel.append(entry, true);
+        notifier.maybeNotify(entry);
         if (
             entry.event === 'agent.handoff' ||
             entry.event === 'ticket.merge' ||
@@ -609,7 +706,7 @@ connectEvents({
             entry.event === 'ticket.merge' ||
             entry.event === 'ticket.finalize'
         ) {
-            void refreshMetrics();
+            void logPanel.refreshMetrics();
         }
     },
     onSnapshot: (snapshot) => render(snapshot),
@@ -618,3 +715,9 @@ connectEvents({
         liveLabelEl.textContent = 'Reconnecting';
     },
 });
+setInterval(() => {
+    for (const node of workspaceEl.querySelectorAll('[data-rel-iso]')) {
+        const iso = node.getAttribute('data-rel-iso');
+        if (iso) node.textContent = relTime(iso);
+    }
+}, 30_000);

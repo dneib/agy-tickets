@@ -1,0 +1,20 @@
+<template id="shortcuts-dialog">
+  <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="shortcuts-head">
+      <h2 id="shortcuts-title" class="section-title">Keyboard Shortcuts</h2>
+      <div class="tag-row">
+        <button id="shortcuts-reset" type="button" class="btn">Reset defaults</button>
+        <button id="shortcuts-close" type="button" class="btn">Close</button>
+      </div>
+    </div>
+    <div class="shortcuts-body">
+      <p class="shortcuts-note">
+        Use <kbd class="kbd-hint">Arrow</kbd> keys to move across cards/rows,
+        <kbd class="kbd-hint">Enter</kbd> to open, and <kbd class="kbd-hint">Esc</kbd> to close.
+        Click any binding below to customize it (<kbd class="kbd-hint">Backspace</kbd> unbinds,
+        <kbd class="kbd-hint">Esc</kbd> cancels).
+      </p>
+      <div id="shortcuts-groups" class="shortcuts-groups"></div>
+    </div>
+  </dialog>
+</template>

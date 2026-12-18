@@ -4,6 +4,7 @@ import {
     relTime,
     statusIcon,
     ticketToneIndex,
+    withPending,
 } from '../../ui-helpers/ui-helpers.js';
 
 export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTicket, templates }) {
@@ -25,9 +26,14 @@ export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTick
             row.querySelector('.row-key').textContent = ticket.key;
             row.querySelector('.row-title').textContent = ticket.title;
             row.querySelector('.backlog-spec').innerHTML = categoryTag(ticket);
-            row.querySelector('.updated-label').textContent = relTime(ticket.updatedAt);
+            const updatedEl = row.querySelector('.updated-label');
+            updatedEl.dataset.relIso = ticket.updatedAt;
+            updatedEl.textContent = relTime(ticket.updatedAt);
             const promote = row.querySelector('[data-promote-id]');
-            if (promote) promote.dataset.promoteId = ticket.id;
+            if (promote) {
+                promote.dataset.promoteId = ticket.id;
+                promote.setAttribute('aria-label', `Promote ${ticket.key} to Todo`);
+            }
             view.appendChild(row);
         }
     }
@@ -36,7 +42,7 @@ export function renderBacklog({ workspaceEl, items, selectedTicketId, onMoveTick
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const id = btn.getAttribute('data-promote-id');
-            if (id) void onMoveTicket(id, 'todo');
+            if (id) void withPending(btn, () => onMoveTicket(id, 'todo'));
         });
     }
 }

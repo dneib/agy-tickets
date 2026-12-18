@@ -1,9 +1,9 @@
 import {
     agentBadge,
+    categoryTag,
     cloneTemplate,
     esc,
     shortSpec,
-    categoryTag,
     statusBadge,
     statusIcon,
     ticketToneIndex,
@@ -53,31 +53,33 @@ export function renderBoard({
                 card.querySelector('.card-title').textContent = ticket.title;
                 const tags = card.querySelector('.card-tags');
                 tags.innerHTML = agentBadge(ticket, latest);
-                if (ticket.spec)
+                if (ticket.spec) {
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag">' + esc(shortSpec(ticket.spec)) + '</span>',
+                        `<span class="tag">${esc(shortSpec(ticket.spec))}</span>`,
                     );
-                if (ticket.implementedIn)
+                }
+                if (ticket.implementedIn) {
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag mono">' + esc(ticket.implementedIn) + '</span>',
+                        `<span class="tag mono">${esc(ticket.implementedIn)}</span>`,
                     );
-                if (ticket.scope.length)
+                }
+                if (ticket.scope.length) {
                     tags.insertAdjacentHTML(
                         'beforeend',
                         categoryTag(ticket) +
                             (ticket.scope.length > 1
-                                ? '<span class="tag">+' +
-                                  (ticket.scope.length - 1) +
-                                  ' scope</span>'
+                                ? `<span class="tag">+${ticket.scope.length - 1} scope</span>`
                                 : ''),
                     );
-                if (ticket.criteria.length)
+                }
+                if (ticket.criteria.length) {
                     tags.insertAdjacentHTML(
                         'beforeend',
-                        '<span class="tag">' + ticket.criteria.length + ' AC</span>',
+                        `<span class="tag">${ticket.criteria.length} AC</span>`,
                     );
+                }
                 column.appendChild(card);
             }
         }
@@ -90,7 +92,11 @@ export function renderBoard({
             e.preventDefault();
             colEl.classList.add('drag-over');
         });
-        colEl.addEventListener('dragleave', () => colEl.classList.remove('drag-over'));
+        colEl.addEventListener('dragleave', (e) => {
+            if (!(e.relatedTarget instanceof Node) || !colEl.contains(e.relatedTarget)) {
+                colEl.classList.remove('drag-over');
+            }
+        });
         colEl.addEventListener('drop', (e) => {
             e.preventDefault();
             colEl.classList.remove('drag-over');
