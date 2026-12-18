@@ -4,4 +4,7 @@ test-results/
 playwright-report/
 docs/specs/
 docs/tickets/
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/agy-api-doctor/
