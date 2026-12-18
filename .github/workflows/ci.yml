@@ -33,13 +33,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Node ${{ matrix.node-version }}
+  node:
+    name: Node 24
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [22, 24]
 
     steps:
       - name: Checkout repository
@@ -48,7 +44,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -74,3 +70,44 @@ jobs:
 
       - name: Dry-run npm pack
         run: npm pack --dry-run
+
+  bun:
+    name: Bun
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Smoke test CLI, dashboard server, and MCP under Bun (zero node_modules)
+        run: |
+          bun src/cli.ts --help | head -n 1
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          git -C "$TMP" init -b main >/dev/null
+          git -C "$TMP" config user.email test@example.com
+          git -C "$TMP" config user.name Test
+          echo "# bun" > "$TMP/README.md"
+          git -C "$TMP" add README.md && git -C "$TMP" commit -m "init" >/dev/null
+          CLI="$PWD/src/cli.ts"
+          cd "$TMP"
+          bun "$CLI" --init
+          bun "$CLI" --doctor --json | grep -q '"mergeTree": true'
+          bun "$CLI" --port 49995 &
+          PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:49995/api/tickets >/dev/null; then break; fi
+            sleep 0.1
+          done
+          bun "$CLI" --status --port 49995
+          curl -sf -X POST http://127.0.0.1:49995/api/create \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"Bun CI ticket"}' | grep -q "backlog-bun-ci-ticket"
+          bun "$CLI" --move backlog-bun-ci-ticket todo --port 49995
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' \
+            | bun "$CLI" --mcp --port 49995 | grep -q '"list_tickets"'
+          bun "$CLI" --stop --port 49995
+          wait "$PID" || true

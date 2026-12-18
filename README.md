@@ -5,7 +5,7 @@
 [![Node.js >=22.18](https://img.shields.io/badge/node-%3E%3D22.18-339933)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Local-first Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs on Node `>= 22.18` with zero runtime dependencies.
+Local-first Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs on Node `>= 22.18` (or Bun) with zero runtime dependencies.
 
 ![Example project (example-app) — live Kanban board showing an active Antigravity worker (Agent: Working), a completed handoff (Handoff: Ready), and queued/blocked tickets](.github/assets/dashboard.png)
 _Example project (`example-app`): live Kanban board tracking an active Antigravity worker (`Agent: Working`), a ready handoff (`Handoff: Ready`), and blocked/ready follow-up tickets._
@@ -26,6 +26,8 @@ npm install -D agy-tickets
 npx agy-tickets --init
 npx agy-tickets --doctor
 ```
+
+_(Also works with Bun without Node installed: `bun add -d agy-tickets && bunx --bun agy-tickets --init`.)_
 
 `--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds them to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,spec-review,implement-ticket,ticket-board}` (preserving any host-specific overrides).
 
