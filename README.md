@@ -61,7 +61,7 @@ node tools/agy-tickets/src/cli.ts --doctor
 - **Folder-is-status Kanban & Backlog:** Tickets live as plain Markdown in `docs/tickets/{backlog,todo,in-progress,done}`; completed specs auto-prune from `done/` once every sibling finishes.
 - **Unified reactive listener (`--wait`):** Follows the dashboard's `Auto-spawn` toggle — waking your session on manual `CLAIM` drags (`Off`) or worktree `HANDOFF` / `blocked` / `stale` escalations (`On`).
 - **Parallel waves & reusable worktrees:** `--spawn-wave` launches non-conflicting tickets up to `maxConcurrency`; optional `reuseWorktrees: true` reuses `slot-N` directories to keep gitignored caches (`node_modules/`, `target/`, `.venv/`).
-- **Model selection & quota fallback:** Pick a default model in the dashboard or `agy-tickets.json` (Gemini 4 models, tier aliases `flash_lite` / `flash` / `pro`, or custom IDs) with automatic fallback retries on quota/429 errors.
+- **Model selection & quota fallback:** Pick a default model in the dashboard or `agy-tickets.json` (Gemini Helium, Gemini 4, tier aliases `flash_lite` / `flash` / `pro`, or custom IDs) with automatic fallback retries on quota/429 errors.
 - **Safe handoff, review, merge & abort:** Blocks `ready` handoffs on dirty or zero-commit worktrees (overridable with `--force`), previews `git merge-tree` diffs via `--review`, merges/cleans up/archives in one step via `--merge`, or resets via `--abort`.
 - **Fresh-context spec review (`--review-spec`):** Spawns a read-only Antigravity session to audit a spec and write `docs/specs/<slug>.review.md` before slicing tickets.
 - **Built-in stdio MCP server (`--mcp`):** Exposes ticket listing, backlog creation, moves, spawning, wave fan-out, review, handoff, merge, finalize, and abort over JSON-RPC 2.0.
