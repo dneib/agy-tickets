@@ -115,8 +115,6 @@ void test('npm pack builds dist/cli.js, excludes dev files, and works via npx in
     const distCliPath = join(packageRoot, 'dist', 'cli.js');
     const distCliContent = readFileSync(distCliPath, 'utf8');
     assert.ok(distCliContent.startsWith('#!/usr/bin/env node\n'));
-    const mode = statSync(distCliPath).mode & 0o777;
-    assert.equal(mode & 0o111, 0o111, 'dist/cli.js must be executable');
 
     const consumerRepo = join(tmp, 'consumer');
     mkdirSync(consumerRepo, { recursive: true });
@@ -137,6 +135,10 @@ void test('npm pack builds dist/cli.js, excludes dev files, and works via npx in
       cwd: consumerRepo,
       stdio: 'ignore',
     });
+
+    const installedCliPath = join(consumerRepo, 'node_modules', 'agy-tickets', 'dist', 'cli.js');
+    const installedMode = statSync(installedCliPath).mode & 0o777;
+    assert.equal(installedMode & 0o111, 0o111, 'installed dist/cli.js must be executable');
 
     const initOut = execFileSync('npx', ['--no', '--', 'agy-tickets', '--init'], {
       cwd: consumerRepo,
