@@ -2,3 +2,6 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+docs/specs/
+docs/tickets/
+.agents/
