@@ -9,47 +9,49 @@ description: >-
 
 Use this skill when the user asks to start, check, or run the local ticket dashboard (`agy-tickets`), spawn worker waves/stacks, or listen for ticket claims and worktree handoffs.
 
+> **CLI invocation:** Prefer `npx agy-tickets` / `agy-tickets` (or host wrappers like `just tickets`). Fall back to `node tools/agy-tickets/src/cli.ts` when installed as a git submodule.
+
 ## 1. Check & Start Daemon
 
 Always launch the daemon from Antigravity's own shell (`IsDaemon: true`) so `ConversationService` credentials are inherited:
 
 ```bash
 # Check if already running (exit 0 = running, exit 1 = stopped)
-node tools/agy-tickets/src/cli.ts --status
+npx agy-tickets --status
 
 # Verify git merge-tree, env credentials, and daemon health
-node tools/agy-tickets/src/cli.ts --doctor
+npx agy-tickets --doctor
 
 # Start with --auto-spawn (toggleable live in the UI)
-node tools/agy-tickets/src/cli.ts --auto-spawn
+npx agy-tickets --auto-spawn
 
 # Stop or reload a running daemon cleanly
-node tools/agy-tickets/src/cli.ts --stop
-node tools/agy-tickets/src/cli.ts --restart --auto-spawn
+npx agy-tickets --stop
+npx agy-tickets --restart --auto-spawn
 ```
 
-_(If the host repo defines a wrapper like `just tickets`, prefer `just tickets --status` / `just tickets --auto-spawn`.)_
+_(If the host repo defines a wrapper like `just tickets`, prefer `just tickets --status` / `just tickets --auto-spawn`; if installed as a git submodule, use `node tools/agy-tickets/src/cli.ts`.)_
 
 ## 2. Spawn & Review Commands
 
 ```bash
 # Move / promote one or more tickets between folders (backlog, todo, in-progress, done)
-node tools/agy-tickets/src/cli.ts --move <id1,id2,...> <backlog|todo|in-progress|done>
+npx agy-tickets --move <id1,id2,...> <backlog|todo|in-progress|done>
 
 # Read-only spec audit before slicing into tickets
-node tools/agy-tickets/src/cli.ts --review-spec docs/specs/<slug>.md
+npx agy-tickets --review-spec docs/specs/<slug>.md
 
 # Spawn a parallel wave of unblocked, non-conflicting todo tickets
-node tools/agy-tickets/src/cli.ts --spawn-wave [--max-concurrency <n>] [--ids a,b,c]
+npx agy-tickets --spawn-wave [--max-concurrency <n>] [--ids a,b,c]
 
 # Inspect worktree commits, diffStat (or --diff patch), dirty files, and mergeability
-node tools/agy-tickets/src/cli.ts --review <id> [--diff]
+npx agy-tickets --review <id> [--diff]
 
 # Tail recent daemon logs
-node tools/agy-tickets/src/cli.ts --logs [--tail <n>]
+npx agy-tickets --logs [--tail <n>]
 
 # View cycle-time and model throughput metrics
-node tools/agy-tickets/src/cli.ts --metrics --json
+npx agy-tickets --metrics --json
 ```
 
 ## 3. Arm Reactive Wakeup
@@ -57,7 +59,7 @@ node tools/agy-tickets/src/cli.ts --metrics --json
 Launch the unified listener in the background (`IsDaemon: false`, short `WaitMsBeforeAsync`) and end your turn to wait:
 
 ```bash
-node tools/agy-tickets/src/cli.ts --wait
+npx agy-tickets --wait
 ```
 
 ## 4. Handle Wakeups
@@ -67,10 +69,10 @@ node tools/agy-tickets/src/cli.ts --wait
 
 ```bash
 # Preferred: rebase & ff-only merge into base, clean up worktree/branch, archive, prune (add --refill to fill freed slot)
-node tools/agy-tickets/src/cli.ts --merge <id> [--refill]
+npx agy-tickets --merge <id> [--refill]
 
 # Or, if already merged manually:
-node tools/agy-tickets/src/cli.ts --finalize <id>
+npx agy-tickets --finalize <id>
 ```
 
 - **`HANDOFF <id> ... reason=blocked`**: Report the blocker summary to the user, send guidance via `POST /api/followup`, or reset the ticket back to `todo/` with `--abort <id>`, then re-arm `--wait`.

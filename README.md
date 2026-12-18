@@ -1,6 +1,13 @@
 # agy-tickets
 
-Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs directly on Node `>= 22.18` with no runtime `node_modules` and no build step.
+[![CI](https://github.com/dneib/agy-tickets/actions/workflows/ci.yml/badge.svg)](https://github.com/dneib/agy-tickets/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/agy-tickets)](https://www.npmjs.com/package/agy-tickets)
+[![Node.js >=22.18](https://img.shields.io/badge/node-%3E%3D22.18-339933)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Lightweight, zero-dependency local Kanban ticket board, backlog manager, git worktree auto-spawner, and stdio MCP server for Antigravity projects. Runs on Node `>= 22.18` with zero runtime dependencies.
+
+![agy-tickets dashboard](.github/assets/dashboard.png)
 
 ## Features
 
@@ -18,15 +25,38 @@ Lightweight, zero-dependency local Kanban ticket board, backlog manager, git wor
 - **Zero-build UI:** Browser-native HTML, CSS, and JavaScript modules serve directly from `ui/`. The app, drawer, palette, shared helpers, API client, and each view (`board`, `list`, `backlog`) live in separate component folders with their own HTML, CSS, and JS files.
 - **Click-based dashboard controls:** Board (with drag-and-drop), list, backlog, command palette (`Ctrl+K` / `Cmd+K`), inline drawer editing, live SSE event logs, opt-in browser desktop notifications, and `.agy-tickets-metrics.jsonl` cycle-time stats (`--metrics`).
 
+## Quickstart (npm)
+
+```bash
+npm install -D agy-tickets
+npx agy-tickets --init
+npx agy-tickets --doctor
+```
+
+`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,spec-review,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
+
+To register the built-in stdio MCP server in Antigravity's MCP configuration (`mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "agy-tickets": {
+      "command": "npx",
+      "args": ["agy-tickets", "--mcp"]
+    }
+  }
+}
+```
+
 ## Quickstart (Git Submodule)
+
+If you prefer a zero-build git submodule instead of npm:
 
 ```bash
 git submodule add https://github.com/dneib/agy-tickets.git tools/agy-tickets
 node tools/agy-tickets/src/cli.ts --init
 node tools/agy-tickets/src/cli.ts --doctor
 ```
-
-`--init` creates `docs/specs/` and `docs/tickets/{backlog,todo,in-progress,done}`, adds `docs/specs/` and `docs/tickets/` to `.gitignore`, and symlinks `.agents/skills/{to-spec,to-tickets,spec-review,implement-ticket,ticket-board}` while preserving any existing host-specific skill overrides.
 
 ## Configuration (`agy-tickets.json`)
 
@@ -86,16 +116,9 @@ npm run test:e2e
 npm run test:all
 ```
 
-## Release TODOs (npm)
+## Changelog & Releases
 
-- [ ] **Set up compiled `dist/` build for npm (`package.json` + `tsconfig.build.json`):** Node.js refuses to strip TypeScript types inside `node_modules/` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), so the published tarball must ship compiled JS while local dev and git submodules stay zero-build:
-  - Add `tsconfig.build.json` (`noEmit: false`, `outDir: "dist"`, `rewriteRelativeImportExtensions: true`).
-  - Point `bin.agy-tickets` to `dist/cli.js` and remove the non-existent `src/cli.js` from `files` (keep `dist`, `ui`, `skills`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`).
-  - Ensure `prepack` runs `npm run build` (`tsc -p tsconfig.build.json`).
-- [ ] **Update `skills/ticket-board/SKILL.md` and `AGENTS.md` for npm installs:** Instruct Antigravity to prefer `agy-tickets` / `npx agy-tickets` (or host wrapper scripts like `just tickets`), falling back to `node tools/agy-tickets/src/cli.ts` when installed as a git submodule.
-- [ ] **Verify packed tarball and asset resolution:** Run `npm pack`, install the generated `.tgz` into a fresh temporary git repository, and run `npx agy-tickets --init` and `npx agy-tickets --doctor` to verify `skills/` (`dist/cli/init.js`) and `ui/` (`dist/http/utils.js`) resolve cleanly from `node_modules/agy-tickets/`.
-- [ ] **Verify CLI executable permissions:** Confirm `dist/cli.js` keeps `#!/usr/bin/env node` and executable permissions inside the packed tarball.
-- [ ] **Document npm installation:** Add `npm install -D agy-tickets` / `npx agy-tickets --init` (and `npx agy-tickets --mcp` for MCP config) to this README and remove this TODO section once published.
+See [CHANGELOG.md](CHANGELOG.md) for release history and [RELEASE.md](RELEASE.md) for maintainer release instructions.
 
 ## Disclaimer
 
