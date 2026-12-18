@@ -1,6 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createTicketClient, type TicketClient } from './client.ts';
 import type { ProjectConfig, TicketStatus } from './types.ts';
+
+function readPackageVersion(): string {
+  try {
+    const pkgPath = resolve(import.meta.dirname, '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: unknown };
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
+const PACKAGE_VERSION = readPackageVersion();
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -232,7 +246,7 @@ export async function handleMcpRequest(
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'agy-tickets', version: '0.1.0' },
+        serverInfo: { name: 'agy-tickets', version: PACKAGE_VERSION },
       },
     };
   }

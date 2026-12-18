@@ -13,7 +13,7 @@ export function buildTicketPrompt(
   const hostSkill = join(config.repoRoot, '.agents', 'skills', 'implement-ticket', 'SKILL.md');
   const skillRef = existsSync(hostSkill)
     ? '.agents/skills/implement-ticket/SKILL.md'
-    : 'tools/agy-tickets/skills/implement-ticket/SKILL.md';
+    : resolve(import.meta.dirname, '..', 'skills', 'implement-ticket', 'SKILL.md');
   const ticketFile = join(config.ticketsRoot, 'in-progress', `${ticket.id}.md`);
   const specFile = ticket.spec ? join(config.repoRoot, ticket.spec) : 'none';
 

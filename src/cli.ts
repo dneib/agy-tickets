@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseCliArgs } from './cli/args.ts';
 import { runCliCommand } from './cli/commands.ts';
@@ -13,6 +14,14 @@ export async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function resolveEntrypoint(argv1: string): string {
+  try {
+    return realpathSync(argv1);
+  } catch {
+    return argv1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolveEntrypoint(process.argv[1])).href) {
   void main();
 }

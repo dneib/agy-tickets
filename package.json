@@ -21,11 +21,11 @@
   ],
   "type": "module",
   "bin": {
-    "agy-tickets": "src/cli.js"
+    "agy-tickets": "dist/cli.js"
   },
   "scripts": {
     "start": "node src/cli.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\"",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware && prettier --check .",
     "format": "prettier --write .",
@@ -40,11 +40,11 @@
     "test:e2e:install": "playwright install chromium"
   },
   "files": [
-    "src/cli.js",
     "dist",
     "skills",
     "ui",
     "AGENTS.md",
+    "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
