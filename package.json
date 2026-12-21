@@ -1,6 +1,6 @@
 {
   "name": "agy-tickets",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lightweight zero-dependency Kanban ticket board, local backlog, git worktree auto-spawner, and reactive watcher for Antigravity projects.",
   "license": "MIT",
   "author": "Daniel Neib <91332245+dneib@users.noreply.github.com>",
